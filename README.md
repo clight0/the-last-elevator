@@ -1,12 +1,12 @@
 # Elevator (Mobil / 9:16)
 
-50. kattan 1. kata inen asansörde karşıdan gelen yolcular otomatik biner; canavarları/anomalileri **kapıyı kapatarak** dışarıda tuttuğunuz, **mobil öncelikli (9:16 dikey)** korku ve gözlem oyunu. **Kolay / Orta / Zor** modları, karanlık beton koridor görünümü, sağ panel 7-segment göstergesi, UV fener, kimlik/liste doğrulama, tam PWA desteği ve Capacitor Android APK yapısıyla geliştirilmiştir.
+**50. kattan 1. kata** inen asansörde **tek bir kontrolle (`Kapıyı Kapat`)** sadece insanları içeri alıp 15 kişinin tamamını kurtarmaya çalıştığınız, **mobil öncelikli (9:16 dikey)** korku ve gözlem oyunu. Orijinal *The Last Elevator* (`WVdhWxpL7vo`) oyun mantığına sadık kalınarak kimlik kartı, UV fener, ses nabzı ve kamera gibi yapay araçlar tamamen kaldırılmıştır.
 
 ## 📲 Android APK İndir
 
 En güncel **imzalı (release)** Android APK sürümünü doğrudan GitHub Releases üzerinden indirebilirsiniz:
 
-- **[⬇️ Son Sürümü İndir (the-last-elevator-v1.1.0.apk)](https://github.com/clight0/the-last-elevator/releases/latest/download/the-last-elevator-v1.1.0.apk)**
+- **[⬇️ Son Sürümü İndir (the-last-elevator-v1.2.0.apk)](https://github.com/clight0/the-last-elevator/releases/latest/download/the-last-elevator-v1.2.0.apk)**
 - **[📦 Tüm Sürümler (Releases)](https://github.com/clight0/the-last-elevator/releases)**
 
 ### Sabit İmza Bilgisi (Güncellemeler İçin)
@@ -21,27 +21,19 @@ Tüm resmi sürümler aynı sabit anahtarla (keystore) imzalanır. Böylece yeni
 | SHA-1 | `36:9D:3B:C2:F0:F1:73:B5:26:61:58:D5:50:B3:58:F9:D6:E5:64:8A` |
 | SHA-256 | `59:C7:FA:F4:E7:3B:C4:BB:02:90:62:48:5C:76:B8:FA:00:A4:1B:E4:D6:DC:AC:95:DE:D4:73:23:3A:79:41:51` |
 
+## Nasıl Oynanır?
+
+- **İnsan gelirse:** Sol alttaki sayaç `+1` artana kadar bekle, ardından **`Kapıyı Kapat`** (veya sağdaki asansör panelindeki **`>|<`** tuşu / `Space`).
+- **Canavar veya taklitçi gelirse:** Bazı taklitçiler kapıya yaklaşınca dönüşür (sarmal yüz, kırık boyun, beyin taklitçisi, yarık yüz, çuval kafa). Kabine girmeden kapıyı kapat.
+- **Kovalama & boş katlar:** Arkadan canavar koşuyorsa yolcu biner binmez hemen kapıyı kapat. Boş katlarda da ilerlemek için kapıyı kapatmalısın.
+
 ## Özellikler
 
-- **Mobil Öncelikli 9:16 Dikey Düzen:** `100dvh` ve `env(safe-area-inset-*)` ile çentik ve alt navigasyon çubuğuna uyumlu tam ekran yapı. Masaüstünde ortalanmış `max-width: 450px` mobil çerçeve içinde çalışır.
-- **Tek El / Başparmak (Thumb-Zone) Kontrolü:** Asansör koridoru üst-orta alanda; inceleme araçları (`UV Fener`, `Kimlik`, `Yolcu Listesi`, `Kamera`) ve karar butonları (`İçeri Al`, `Reddet`, `Kapıyı Kapat`) alt bölgede yer alır. Tüm butonlar en az `44x44px` dokunma alanına sahiptir.
-- **Pointer Events & Dokunmatik Ergonomi:**
-  - `UV Fener` sürüklemesinde parmağın görüntüyü kapatmaması için Y ekseninde **-45px offset**.
-  - **Kimlik Kartı** ve **Yolcu Listesi** için yukarı kaydırarak açma / aşağı kaydırarak kapatma panel yapısı ve **dokunarak büyütme (tap-to-zoom)**.
-  - Hover yerine **tap / long-press (450ms)** ipuçları.
-  - İki parmakla yanlışlıkla çift karara basmayı önleyen `DecisionGuard` debounce/kilit sistemi.
-- **12 Anomali ve Klasik / Sonsuz Mod:**
-  - Uzantılı Taklitçi, Uzun Kadın (Hasshaku), Gözlü Palto, Ters Sürünen, Takipçi (Kovalanan Yolcu), Sahte Kat, Kızıl Kesinti, Süzülen, Kopya Yolcu, Hayalet Adımlar, Aynadaki Gülüş ve Pusu (Kazancı / Üç Yüz).
-  - Vardiya bazlı ilerleme (`50F → 01F`) ve tek hatalı `Sonsuz Mod (B1F → ∞)`.
-- **Ses, Titreşim ve Performans:**
-  - İlk dokunuşta otomatik açılan (unlock) prosedürel **Web Audio API** ses motoru (iOS Safari uyumlu).
-  - `navigator.vibrate` ile kapı kapanışı, anomali tespiti çift nabız ve jumpscare güçlü titreşimleri.
-  - `devicePixelRatio <= 2` sınırı, önbelleğe alınmış (offscreen canvas) koridor/kapı katmanları, ağır blur/shadow filtreleri olmadan sabit 60 FPS hedefi.
-  - `localStorage` üzerinden otomatik vardiya/skor/keşif kaydı ve sayfayı yenileyince kaldığı yerden devam etme.
-- **PWA & Capacitor Android:**
-  - `manifest.json` (`standalone`, `portrait`), SVG/PNG ikonlar (maskable dahil) ve çevrimdışı `sw.js`.
-  - Destekleyen cihazlarda yalnızca henüz kurulmamışsa ana menüde görünen **Telefona Kur** butonu.
-  - Android immersive mode, portrait kilit ve Geri tuşunda Duraklat / Çıkış Onayı yönetimi.
+- **Saf Tek Tuşlu Oynanış (`50F → 01F`):** 48F sabit insan ve 45F sabit sarmal yüz taklitçisi; her turda tam **15 gerçek insan** ve **16 farklı canavar/taklitçi**.
+- **3 Zorluk Modu:** **Kolay**, **Orta** ve **Zor** (hız, taklitçi dönüşüm mesafesi ve kovalama aralığı değişir).
+- **3 Son:** **Herkes Kurtuldu (`15/15`)**, **Kaçtın (`0–14/15`)** ve **İçeri Aldın** (canavar kabine girer).
+- **Mobil Öncelikli 9:16 Düzen:** `100dvh`, `env(safe-area-inset-*)`, tüm butonlar `≥ 44×44px`; masaüstünde ortalanmış `max-width: 450px` mobil çerçeve.
+- **Ses, Titreşim, PWA & Android APK:** İlk dokunuşta açılan Web Audio API, `navigator.vibrate`, `localStorage` otomatik kayıt, çevrimdışı `sw.js` ve Capacitor Android (`portrait`, immersive fullscreen, donanım geri tuşu yönetimi).
 
 ## Geliştirme
 

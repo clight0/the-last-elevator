@@ -5,7 +5,6 @@ import './styles/components.css';
 import { Capacitor } from '@capacitor/core';
 import { ElevatorRenderer } from './game/ElevatorRenderer';
 import { GameEngine } from './game/GameEngine';
-import { bindCanvasPointerAim } from './input/PointerController';
 import { AudioEngine } from './systems/AudioEngine';
 import { CapacitorBridge } from './systems/CapacitorBridge';
 import { Haptics } from './systems/Haptics';
@@ -19,12 +18,10 @@ function preventMobileBrowserDefaults(): void {
     e.preventDefault();
   });
 
-  // Prevent iOS Safari pinch-to-zoom gestures inside the game viewport
   document.addEventListener('gesturestart', (e) => {
     e.preventDefault();
   });
 
-  // Prevent accidental double-tap zoom while allowing fast taps on buttons
   let lastTouchEnd = 0;
   document.addEventListener(
     'touchend',
@@ -71,8 +68,7 @@ function boot(): void {
   const engine = new GameEngine(storage, audio, haptics);
 
   const canvas = document.getElementById('elevator-canvas') as HTMLCanvasElement;
-  const pulseCanvas = document.getElementById('pulse-canvas') as HTMLCanvasElement;
-  const renderer = new ElevatorRenderer(canvas, pulseCanvas);
+  const renderer = new ElevatorRenderer(canvas);
   const ui = new UIController(engine, pwaInstall, bridge);
 
   engine.setListener((snap) => ui.update(snap));
@@ -84,22 +80,11 @@ function boot(): void {
     }
   });
 
-  // Pointer Events UV flashlight aiming (-45px Y offset on touch)
-  bindCanvasPointerAim(canvas, (point) => {
-    renderer.setAim(point);
-    if (point.active) {
-      const ratios = renderer.getAimRatios();
-      engine.notifyUvAimSweep(ratios.x, ratios.y);
-    }
-  });
-
-  // Resize observer keeps DPR-capped canvases sharp across orientation / window changes
   const onResize = (): void => renderer.resize();
   window.addEventListener('resize', onResize);
   window.visualViewport?.addEventListener('resize', onResize);
   requestAnimationFrame(onResize);
 
-  // Main 60 FPS loop paused when tab/app is backgrounded
   let rafId = 0;
   let lastTs = performance.now();
 

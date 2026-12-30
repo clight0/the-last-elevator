@@ -1,257 +1,282 @@
-import { ANOMALIES, type AnomalyId } from '../data/anomalies';
-import { createPassenger, type FloorEncounter, type PassengerProfile } from '../data/passengers';
+import {
+  CHASE_MONSTER_TYPES,
+  HUMAN_LOOK_IDS,
+  HUMAN_LOOKS,
+  MIMIC_TYPES,
+  MONSTERS,
+  OVERT_MONSTER_TYPES,
+  type CorridorActor,
+  type FloorStop,
+  type HumanLookId,
+  type MonsterType,
+  type ScenarioKind
+} from '../data/entities';
 import type { Difficulty } from '../systems/Storage';
 
-const CLASSIC_TOTAL_STOPS = 26;
-const HIDDEN_SURVIVOR_FLOORS = new Set([5, 11, 17, 23, 29, 35, 40]);
+export interface DifficultyConfig {
+  label: string;
+  monsterDurationMul: number;
+  mimicTransformAt: number;
+  chaseGapMs: number;
+  extraChaseOnPair: boolean;
+}
 
-export const DIFFICULTY_CONFIG: Record<
-  Difficulty,
-  {
-    label: string;
-    approachMul: number;
-    ambushMul: number;
-    pursuitMs: number;
-    scoreMul: number;
-    anomalyIndices: number[];
-    endlessAnomalyBase: number;
-  }
-> = {
+export const DIFFICULTY_CONFIG: Record<Difficulty, DifficultyConfig> = {
   easy: {
     label: 'Kolay',
-    approachMul: 1.38,
-    ambushMul: 1.45,
-    pursuitMs: 2150,
-    scoreMul: 1.0,
-    anomalyIndices: [3, 6, 10, 14, 18, 22, 24],
-    endlessAnomalyBase: 0.28
+    monsterDurationMul: 1.35,
+    mimicTransformAt: 0.43,
+    chaseGapMs: 1350,
+    extraChaseOnPair: false
   },
   medium: {
     label: 'Orta',
-    approachMul: 1.0,
-    ambushMul: 1.0,
-    pursuitMs: 1550,
-    scoreMul: 1.4,
-    anomalyIndices: [2, 4, 8, 10, 12, 14, 16, 20, 22, 24],
-    endlessAnomalyBase: 0.38
+    monsterDurationMul: 1.0,
+    mimicTransformAt: 0.56,
+    chaseGapMs: 950,
+    extraChaseOnPair: false
   },
   hard: {
     label: 'Zor',
-    approachMul: 0.72,
-    ambushMul: 0.76,
-    pursuitMs: 1120,
-    scoreMul: 2.0,
-    anomalyIndices: [1, 3, 5, 7, 9, 11, 13, 16, 18, 20, 22, 24],
-    endlessAnomalyBase: 0.5
+    monsterDurationMul: 0.76,
+    mimicTransformAt: 0.66,
+    chaseGapMs: 680,
+    extraChaseOnPair: true
   }
 };
 
-function pickRandom<T>(items: T[]): T {
-  return items[Math.floor(Math.random() * items.length)];
+const HIDDEN_FLOOR_CANDIDATES = [40, 35, 29, 23, 17, 11, 5];
+
+function pick<T>(arr: readonly T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
 }
 
-export function formatFloorLabel(floor: number): string {
-  if (floor < 0) return `B${Math.abs(floor)}`;
-  return `${String(floor).padStart(2, '0')}`;
-}
-
-export function formatFloorLabelWithF(floor: number): string {
-  if (floor < 0) return `B${Math.abs(floor)}F`;
-  return `${String(floor).padStart(2, '0')}F`;
-}
-
-function getEligibleAnomalies(floor: number, shift: number, hasBoarded: boolean): AnomalyId[] {
-  const effectiveFloor = floor < 0 ? 1 : floor;
-  const ids = (Object.keys(ANOMALIES) as AnomalyId[]).filter((id) => {
-    const def = ANOMALIES[id];
-    if (effectiveFloor > def.minFloorUnlock) return false;
-    if (shift < def.minShift) return false;
-    if (id === 'double_passenger' && !hasBoarded) return false;
-    if (id === 'pursuer') return false;
-    return true;
-  });
-  return ids.length > 0 ? ids : ['tendril_mimic', 'coat_of_eyes'];
-}
-
-export function generateClassicDeck(shift: number, difficulty: Difficulty = 'medium'): FloorEncounter[] {
-  const cfg = DIFFICULTY_CONFIG[difficulty];
-  const floors: number[] = [];
-  const stepCandidates = [50, 48, 46, 44, 42, 40, 38, 36, 35, 34, 32, 30, 29, 27, 25, 23, 21, 19, 17, 15, 13, 11, 9, 7, 5, 3, 2, 1];
-  for (let i = 0; i < CLASSIC_TOTAL_STOPS && i < stepCandidates.length; i++) {
-    floors.push(stepCandidates[i]);
+function shuffle<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
   }
-  floors[floors.length - 1] = 2;
-
-  const speedFactor = Math.max(0.76, 1 - (shift - 1) * 0.08) * cfg.approachMul;
-  const ambushFactor = Math.max(0.72, 1 - (shift - 1) * 0.06) * cfg.ambushMul;
-  const encounters: FloorEncounter[] = [];
-  const projectedBoarded: PassengerProfile[] = [];
-
-  const pursuitIndices = new Set<number>(difficulty === 'hard' ? [6, 15, 19] : [6, 17]);
-  const anomalyIndices = new Set<number>(cfg.anomalyIndices);
-
-  floors.forEach((floor, idx) => {
-    // First stop 50F is always an approachable human so player sees boarding mechanic immediately
-    if (idx === 0) {
-      const passenger = createPassenger(floor);
-      projectedBoarded.push(passenger);
-      encounters.push({
-        floor,
-        wallSignText: formatFloorLabelWithF(floor),
-        kind: 'human',
-        anomalyId: null,
-        passenger,
-        isPursuit: false,
-        isAmbush: false,
-        approachDurationMs: 4200 * speedFactor,
-        ambushDelayMs: 0,
-        uvHintText: null
-      });
-      return;
-    }
-
-    if (pursuitIndices.has(idx)) {
-      const passenger = createPassenger(floor, { isPursuit: true });
-      projectedBoarded.push(passenger);
-      encounters.push({
-        floor,
-        wallSignText: formatFloorLabelWithF(floor),
-        kind: 'human',
-        anomalyId: 'pursuer',
-        passenger,
-        isPursuit: true,
-        isAmbush: false,
-        approachDurationMs: 3600 * speedFactor,
-        ambushDelayMs: 0,
-        uvHintText: 'Takipçi var! Yolcu binince hemen kapıyı kapat.'
-      });
-      return;
-    }
-
-    if (anomalyIndices.has(idx)) {
-      const eligible = getEligibleAnomalies(floor, shift, projectedBoarded.length > 0);
-      const anomalyId = pickRandom(eligible);
-      const def = ANOMALIES[anomalyId];
-
-      let wallSign = formatFloorLabelWithF(floor);
-      if (anomalyId === 'false_floor') {
-        const fakeFloor = Math.max(0, floor === 34 ? 0 : floor + (idx % 2 === 0 ? -11 : 9));
-        wallSign = formatFloorLabelWithF(fakeFloor);
-      }
-
-      const duplicateSource =
-        anomalyId === 'double_passenger' && projectedBoarded.length > 0
-          ? pickRandom(projectedBoarded)
-          : null;
-
-      const isAmbush = Boolean(def.isAmbush);
-      const passenger =
-        anomalyId === 'inverted_crawler' || anomalyId === 'crimson_blackout' || anomalyId === 'ambush_breach'
-          ? null
-          : createPassenger(floor, { anomalyId, duplicateOf: duplicateSource });
-
-      encounters.push({
-        floor,
-        wallSignText: wallSign,
-        kind: 'anomaly',
-        anomalyId,
-        passenger,
-        isPursuit: false,
-        isAmbush,
-        approachDurationMs: isAmbush
-          ? (anomalyId === 'ambush_breach' ? 1650 : 2100) * ambushFactor
-          : 4000 * speedFactor,
-        ambushDelayMs: isAmbush ? Math.round(750 * ambushFactor) : 0,
-        uvHintText: def.shortTell
-      });
-      return;
-    }
-
-    const isHidden = HIDDEN_SURVIVOR_FLOORS.has(floor) && idx === 15;
-    const passenger = createPassenger(floor);
-    projectedBoarded.push(passenger);
-    encounters.push({
-      floor,
-      wallSignText: formatFloorLabelWithF(floor),
-      kind: isHidden ? 'hidden_survivor' : 'human',
-      anomalyId: null,
-      passenger,
-      isPursuit: false,
-      isAmbush: false,
-      approachDurationMs: 4000 * speedFactor,
-      ambushDelayMs: isHidden ? 900 : 0,
-      uvHintText: null
-    });
-  });
-
-  return encounters;
+  return copy;
 }
 
-export function generateEndlessEncounter(
-  depthIndex: number,
-  boarded: PassengerProfile[],
-  difficulty: Difficulty = 'medium'
-): FloorEncounter {
-  const cfg = DIFFICULTY_CONFIG[difficulty];
-  const floor = -(depthIndex + 1);
-  const speedFactor = Math.max(0.55, 1 - depthIndex * 0.025) * cfg.approachMul;
-  const ambushFactor = Math.max(0.55, 1 - depthIndex * 0.02) * cfg.ambushMul;
-  const isPursuit = depthIndex > 0 && (depthIndex + 1) % 7 === 0;
+export function formatFloorDisplay(floor: number): string {
+  return String(Math.max(1, floor)).padStart(2, '0');
+}
 
-  if (isPursuit) {
-    const passenger = createPassenger(floor, { isPursuit: true });
-    return {
-      floor,
-      wallSignText: formatFloorLabelWithF(floor),
-      kind: 'human',
-      anomalyId: 'pursuer',
-      passenger,
-      isPursuit: true,
-      isAmbush: false,
-      approachDurationMs: 3200 * speedFactor,
-      ambushDelayMs: 0,
-      uvHintText: 'Takipçi var! Yolcu binince hemen kapıyı kapat!'
-    };
-  }
+export function formatFloorWithF(floor: number): string {
+  return `${formatFloorDisplay(floor)}F`;
+}
 
-  const anomalyChance = Math.min(0.68, cfg.endlessAnomalyBase + depthIndex * 0.015);
-  if (Math.random() < anomalyChance) {
-    const eligible = getEligibleAnomalies(floor, 3, boarded.length > 0);
-    const anomalyId = pickRandom(eligible);
-    const def = ANOMALIES[anomalyId];
-    const isAmbush = Boolean(def.isAmbush);
-    const wallSign = anomalyId === 'false_floor' ? formatFloorLabelWithF(floor - 6) : formatFloorLabelWithF(floor);
-    const dup = anomalyId === 'double_passenger' && boarded.length > 0 ? pickRandom(boarded) : null;
-    const passenger =
-      anomalyId === 'inverted_crawler' || anomalyId === 'crimson_blackout' || anomalyId === 'ambush_breach'
-        ? null
-        : createPassenger(floor, { anomalyId, duplicateOf: dup });
+let actorCounter = 0;
 
-    return {
-      floor,
-      wallSignText: wallSign,
-      kind: 'anomaly',
-      anomalyId,
-      passenger,
-      isPursuit: false,
-      isAmbush,
-      approachDurationMs: isAmbush ? 1600 * ambushFactor : 3700 * speedFactor,
-      ambushDelayMs: isAmbush ? Math.round(600 * ambushFactor) : 0,
-      uvHintText: def.shortTell
-    };
-  }
-
-  const passenger = createPassenger(floor);
+function makeHumanActor(
+  look: HumanLookId,
+  spawnDelayMs: number,
+  durationMs: number,
+  entryOrigin: 'far' | 'left_door' = 'far'
+): CorridorActor {
+  actorCounter += 1;
   return {
-    floor,
-    wallSignText: formatFloorLabelWithF(floor),
-    kind: 'human',
-    anomalyId: null,
-    passenger,
-    isPursuit: false,
-    isAmbush: false,
-    approachDurationMs: 3800 * speedFactor,
-    ambushDelayMs: 0,
-    uvHintText: null
+    id: `h_${actorCounter}`,
+    role: 'human',
+    humanLook: look,
+    monsterType: null,
+    spawnDelayMs,
+    durationMs,
+    entryOrigin,
+    transformAt: 1,
+    doorBreachThreshold: 0.28,
+    silentSteps: false
   };
+}
+
+function makeMonsterActor(
+  monsterType: MonsterType,
+  look: HumanLookId,
+  spawnDelayMs: number,
+  cfg: DifficultyConfig,
+  overrideDurationMs?: number
+): CorridorActor {
+  const def = MONSTERS[monsterType];
+  actorCounter += 1;
+  const durationMs = Math.max(
+    1150,
+    Math.round((overrideDurationMs ?? def.baseDurationMs) * cfg.monsterDurationMul)
+  );
+  return {
+    id: `m_${actorCounter}`,
+    role: 'monster',
+    humanLook: look,
+    monsterType,
+    spawnDelayMs,
+    durationMs,
+    entryOrigin: def.entryOrigin,
+    transformAt: def.isMimic ? cfg.mimicTransformAt : 0,
+    doorBreachThreshold: def.doorBreachThreshold,
+    silentSteps: def.silentSteps
+  };
+}
+
+/**
+ * Generates a 22-stop run from 48F down to 2F (starting at 50F, ending at 1F lobby).
+ * Fixed stops match Hirako's original game:
+ * - Stop 1 (48F): 1 solo human ('suit_man')
+ * - Stop 2 (45F): 1 mimic ('spiral_mimic')
+ * Every run contains EXACTLY 15 human survivors so 15/15 Good Ending is always achievable.
+ */
+export function generateRunStops(difficulty: Difficulty): FloorStop[] {
+  const cfg = DIFFICULTY_CONFIG[difficulty];
+  actorCounter = 0;
+
+  // Choose the hidden left-door survivor floor
+  const hiddenFloor = pick(HIDDEN_FLOOR_CANDIDATES);
+
+  // Build 19 additional distinct descending floors between 43 and 2 (excluding hiddenFloor)
+  const poolFloors: number[] = [];
+  for (let f = 43; f >= 2; f--) {
+    if (f !== hiddenFloor) poolFloors.push(f);
+  }
+  const pickedOthers = shuffle(poolFloors).slice(0, 19);
+  const dynamicFloors = [...pickedOthers, hiddenFloor].sort((a, b) => b - a);
+
+  // Build 19 dynamic scenarios (1 hidden_human is pinned onto hiddenFloor)
+  const dynamicScenarios: ScenarioKind[] = shuffle<ScenarioKind>([
+    'pair_humans',
+    'pair_humans',
+    'chase',
+    'chase',
+    'chase',
+    'chase',
+    'chase',
+    'solo_human',
+    'solo_human',
+    'solo_human',
+    'solo_human',
+    'mimic',
+    'mimic',
+    'mimic',
+    'monster',
+    'monster',
+    'ambush',
+    'empty',
+    'empty'
+  ]);
+
+  const mimicDeck = shuffle(MIMIC_TYPES.filter((t) => t !== 'spiral_mimic'));
+  const overtDeck = shuffle(OVERT_MONSTER_TYPES.filter((t) => t !== 'three_faces' && t !== 'boilerman'));
+  let mimicIdx = 0;
+  let overtIdx = 0;
+  let pairCount = 0;
+
+  const stops: FloorStop[] = [
+    // Fixed Stop 1 (48F): ordinary office man in dark suit
+    {
+      floor: 48,
+      scenario: 'solo_human',
+      actors: [makeHumanActor('suit_man', 0, 3900)]
+    },
+    // Fixed Stop 2 (45F): spiral face mimic disguised as commuter
+    {
+      floor: 45,
+      scenario: 'mimic',
+      actors: [makeMonsterActor('spiral_mimic', 'suit_man', 0, cfg)]
+    }
+  ];
+
+  let scenarioCursor = 0;
+  for (const floor of dynamicFloors) {
+    if (floor === hiddenFloor) {
+      const look = pick(HUMAN_LOOK_IDS);
+      stops.push({
+        floor,
+        scenario: 'hidden_human',
+        actors: [makeHumanActor(look, 1800, 3200, 'left_door')]
+      });
+      continue;
+    }
+
+    const scenario = dynamicScenarios[scenarioCursor++];
+    if (scenario === 'solo_human') {
+      const look = pick(HUMAN_LOOK_IDS);
+      stops.push({
+        floor,
+        scenario,
+        actors: [makeHumanActor(look, 0, HUMAN_LOOKS[look].baseWalkMs)]
+      });
+    } else if (scenario === 'pair_humans') {
+      pairCount += 1;
+      const l1 = pick(HUMAN_LOOK_IDS);
+      const l2 = pick(HUMAN_LOOK_IDS);
+      const actors: CorridorActor[] = [
+        makeHumanActor(l1, 0, 3300),
+        makeHumanActor(l2, 1050, 3600)
+      ];
+      // On Hard mode, one pair stop also has a trailing monster behind the 2nd survivor!
+      if (cfg.extraChaseOnPair && pairCount === 2) {
+        const chaser = pick(CHASE_MONSTER_TYPES);
+        const chaserDur = 2450;
+        actors.push(
+          makeMonsterActor(
+            chaser,
+            pick(HUMAN_LOOK_IDS),
+            1050 + 3600 + cfg.chaseGapMs - chaserDur,
+            { ...cfg, monsterDurationMul: 1 },
+            chaserDur
+          )
+        );
+      }
+      stops.push({ floor, scenario, actors });
+    } else if (scenario === 'chase') {
+      const runnerLook = pick(HUMAN_LOOK_IDS);
+      const monsterType = pick(CHASE_MONSTER_TYPES);
+      const runnerMs = 2900;
+      // Ensure monster finishes strictly chaseGapMs after the human reaches the elevator
+      const chaseDelay = 750;
+      const monsterDuration = Math.max(1800, runnerMs + cfg.chaseGapMs - chaseDelay);
+      stops.push({
+        floor,
+        scenario,
+        actors: [
+          makeHumanActor(runnerLook, 0, runnerMs),
+          makeMonsterActor(
+            monsterType,
+            pick(HUMAN_LOOK_IDS),
+            chaseDelay,
+            { ...cfg, monsterDurationMul: 1 },
+            monsterDuration
+          )
+        ]
+      });
+    } else if (scenario === 'mimic') {
+      const mType = mimicDeck[mimicIdx % mimicDeck.length];
+      mimicIdx += 1;
+      const look = mType === 'veil_mimic' ? 'office_lady' : pick(HUMAN_LOOK_IDS);
+      stops.push({
+        floor,
+        scenario,
+        actors: [makeMonsterActor(mType, look, 0, cfg)]
+      });
+    } else if (scenario === 'ambush') {
+      const isThreeFaces = Math.random() < 0.6;
+      const mType: MonsterType = isThreeFaces ? 'three_faces' : 'boilerman';
+      stops.push({
+        floor,
+        scenario,
+        actors: [makeMonsterActor(mType, pick(HUMAN_LOOK_IDS), isThreeFaces ? 850 : 650, cfg)]
+      });
+    } else if (scenario === 'monster') {
+      const mType = overtDeck[overtIdx % overtDeck.length];
+      overtIdx += 1;
+      stops.push({
+        floor,
+        scenario,
+        actors: [makeMonsterActor(mType, pick(HUMAN_LOOK_IDS), 0, cfg)]
+      });
+    } else {
+      stops.push({ floor, scenario: 'empty', actors: [] });
+    }
+  }
+
+  return stops;
 }

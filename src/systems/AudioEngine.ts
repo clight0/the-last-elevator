@@ -54,7 +54,9 @@ export class AudioEngine {
   public unlock(): void {
     try {
       if (!this.ctx) {
-        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         if (!AudioCtx) return;
         this.ctx = new AudioCtx();
         this.masterGain = this.ctx.createGain();
@@ -67,7 +69,6 @@ export class AudioEngine {
       }
 
       if (!this.unlocked) {
-        // Silent 1-sample buffer unlocks audio playback reliably on iOS Safari
         const buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
         const src = this.ctx.createBufferSource();
         src.buffer = buffer;
@@ -152,10 +153,10 @@ export class AudioEngine {
         this.humOsc = this.ctx.createOscillator();
         this.humGain = this.ctx.createGain();
         this.humOsc.type = 'sawtooth';
-        this.humOsc.frequency.value = 54;
+        this.humOsc.frequency.value = 52;
         const lp = this.ctx.createBiquadFilter();
         lp.type = 'lowpass';
-        lp.frequency.value = 115;
+        lp.frequency.value = 110;
         this.humGain.gain.value = 0.0001;
         this.humOsc.connect(lp);
         lp.connect(this.humGain);
@@ -180,36 +181,43 @@ export class AudioEngine {
     this.tone(92, 68, 0.48, 'sawtooth', 0.045);
   }
 
-  public playDoorClose(urgent = false): void {
-    if (urgent) {
-      this.noiseBurst(0.28, 420, 0.18);
-      this.tone(140, 44, 0.22, 'square', 0.11);
-      this.tone(68, 36, 0.14, 'triangle', 0.18, 0.18);
-    } else {
-      this.noiseBurst(0.42, 240, 0.1);
-      this.tone(86, 48, 0.34, 'triangle', 0.09);
-      this.tone(58, 40, 0.12, 'sine', 0.14, 0.32);
-    }
+  public playDoorClose(): void {
+    this.noiseBurst(0.32, 340, 0.16);
+    this.tone(116, 46, 0.28, 'triangle', 0.12);
+    this.tone(62, 36, 0.14, 'sine', 0.15, 0.22);
   }
 
   public playFootstep(heavy = false): void {
-    this.noiseBurst(heavy ? 0.12 : 0.07, heavy ? 170 : 320, heavy ? 0.11 : 0.06);
-    this.tone(heavy ? 88 : 130, 42, heavy ? 0.1 : 0.06, 'sine', heavy ? 0.09 : 0.04);
+    this.noiseBurst(heavy ? 0.12 : 0.07, heavy ? 170 : 320, heavy ? 0.11 : 0.055);
+    this.tone(heavy ? 88 : 130, 42, heavy ? 0.1 : 0.06, 'sine', heavy ? 0.085 : 0.04);
   }
 
-  public playGhostDoubleStep(): void {
+  public playBoardStep(): void {
     this.playFootstep(false);
-    this.tone(220, 145, 0.07, 'triangle', 0.05, 0.085);
-    this.tone(260, 160, 0.08, 'triangle', 0.05, 0.18);
+    this.tone(587.33, 587.33, 0.16, 'sine', 0.075, 0.03);
+    this.tone(783.99, 783.99, 0.22, 'sine', 0.07, 0.11);
   }
 
-  public playUvToggle(on: boolean): void {
-    this.tone(on ? 520 : 420, on ? 960 : 280, 0.08, 'sine', 0.06);
+  public playNeckSnap(): void {
+    this.noiseBurst(0.06, 1950, 0.24);
+    this.tone(360, 82, 0.11, 'square', 0.08);
+    this.noiseBurst(0.05, 1450, 0.18, 0.08);
   }
 
-  public playAnomalyPing(): void {
-    this.tone(620, 880, 0.12, 'triangle', 0.1);
-    this.tone(440, 415, 0.18, 'sawtooth', 0.05, 0.09);
+  public playChainsawRev(): void {
+    this.tone(72, 138, 0.52, 'sawtooth', 0.14);
+    this.tone(108, 66, 0.45, 'square', 0.08, 0.45);
+    this.noiseBurst(0.9, 540, 0.14);
+  }
+
+  public playDoorBreachSmash(): void {
+    this.noiseBurst(0.24, 210, 0.3);
+    this.tone(125, 34, 0.28, 'sawtooth', 0.18);
+  }
+
+  public playSideDoorCreak(): void {
+    this.tone(240, 175, 0.32, 'triangle', 0.06);
+    this.noiseBurst(0.2, 650, 0.05);
   }
 
   public playDoorPound(): void {
@@ -219,23 +227,13 @@ export class AudioEngine {
     this.tone(84, 26, 0.22, 'sawtooth', 0.14, 0.2);
   }
 
-  public playAmbushAlarm(): void {
-    this.noiseBurst(0.32, 680, 0.2);
-    this.tone(190, 96, 0.28, 'sawtooth', 0.15);
-    this.tone(740, 520, 0.18, 'square', 0.08, 0.05);
-    this.tone(690, 480, 0.18, 'square', 0.08, 0.22);
-  }
-
-  public playRescueChime(): void {
-    this.tone(523.25, 523.25, 0.18, 'sine', 0.1);
-    this.tone(659.25, 659.25, 0.24, 'sine', 0.1, 0.11);
-  }
-
-  public playJumpscare(): void {
-    this.noiseBurst(0.75, 1100, 0.34);
-    this.tone(110, 48, 0.72, 'sawtooth', 0.22);
-    this.tone(640, 185, 0.65, 'square', 0.18);
-    this.tone(925, 310, 0.55, 'sawtooth', 0.14, 0.04);
+  /** Deep atmospheric dread confrontation instead of a harsh loud screech */
+  public playDreadConfrontation(): void {
+    this.tone(62, 34, 1.35, 'sawtooth', 0.22);
+    this.tone(93, 41, 1.25, 'triangle', 0.18);
+    this.tone(58, 30, 0.22, 'sine', 0.26, 0.0);
+    this.tone(52, 28, 0.28, 'sine', 0.24, 0.32);
+    this.noiseBurst(0.85, 280, 0.12);
   }
 
   public playUiClick(): void {

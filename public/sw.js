@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tle-cache-v2';
+const CACHE_NAME = 'elevator-cache-v3';
 
 const PRECACHE_ASSETS = [
   './',

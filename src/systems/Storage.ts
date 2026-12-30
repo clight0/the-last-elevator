@@ -1,30 +1,15 @@
-import type { FloorEncounter } from '../data/passengers';
+import type { FloorStop } from '../data/entities';
 
-export type GameMode = 'classic' | 'endless';
 export type Difficulty = 'easy' | 'medium' | 'hard';
-
-export interface SavedPassenger {
-  name: string;
-  badgeId: string;
-  floor: number;
-  room: string;
-  coatColor: string;
-}
+export type EndingKind = 'good' | 'normal' | 'bad';
 
 export interface ActiveRunSnapshot {
-  mode: GameMode;
   difficulty: Difficulty;
-  shift: number;
-  currentFloor: number;
+  currentStopIndex: number;
+  stops: FloorStop[];
   rescuedCount: number;
-  rescuedList: SavedPassenger[];
+  missedFloors: number[];
   doorCracks: number;
-  score: number;
-  streak: number;
-  encounterIndex: number;
-  encounters: FloorEncounter[];
-  missedHumans: number[];
-  anomaliesCaught: number;
   timestamp: number;
 }
 
@@ -34,32 +19,28 @@ export interface PlayerSettings {
 }
 
 export interface PlayerProfile {
-  highScore: number;
   bestRescued: number;
-  highestShift: number;
   totalRuns: number;
+  perfectRuns: number;
   lastDifficulty: Difficulty;
-  endingsUnlocked: string[];
-  discoveredAnomalies: string[];
+  endingsUnlocked: EndingKind[];
   settings: PlayerSettings;
 }
 
 interface SavePayload {
-  version: 1;
+  version: 2;
   profile: PlayerProfile;
   activeRun: ActiveRunSnapshot | null;
 }
 
-const STORAGE_KEY = 'tle_save_v1';
+const STORAGE_KEY = 'elevator_save_v2';
 
 const DEFAULT_PROFILE: PlayerProfile = {
-  highScore: 0,
   bestRescued: 0,
-  highestShift: 1,
   totalRuns: 0,
+  perfectRuns: 0,
   lastDifficulty: 'medium',
   endingsUnlocked: [],
-  discoveredAnomalies: [],
   settings: {
     muted: false,
     haptics: true
@@ -71,14 +52,14 @@ export class Storage {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) {
-        return { version: 1, profile: structuredClone(DEFAULT_PROFILE), activeRun: null };
+        return { version: 2, profile: structuredClone(DEFAULT_PROFILE), activeRun: null };
       }
       const parsed = JSON.parse(raw) as Partial<SavePayload>;
-      if (parsed.version !== 1 || !parsed.profile) {
-        return { version: 1, profile: structuredClone(DEFAULT_PROFILE), activeRun: null };
+      if (parsed.version !== 2 || !parsed.profile) {
+        return { version: 2, profile: structuredClone(DEFAULT_PROFILE), activeRun: null };
       }
       return {
-        version: 1,
+        version: 2,
         profile: {
           ...DEFAULT_PROFILE,
           ...parsed.profile,
@@ -86,13 +67,14 @@ export class Storage {
             ...DEFAULT_PROFILE.settings,
             ...(parsed.profile.settings ?? {})
           },
-          endingsUnlocked: Array.isArray(parsed.profile.endingsUnlocked) ? parsed.profile.endingsUnlocked : [],
-          discoveredAnomalies: Array.isArray(parsed.profile.discoveredAnomalies) ? parsed.profile.discoveredAnomalies : []
+          endingsUnlocked: Array.isArray(parsed.profile.endingsUnlocked)
+            ? parsed.profile.endingsUnlocked
+            : []
         },
         activeRun: parsed.activeRun ?? null
       };
     } catch {
-      return { version: 1, profile: structuredClone(DEFAULT_PROFILE), activeRun: null };
+      return { version: 2, profile: structuredClone(DEFAULT_PROFILE), activeRun: null };
     }
   }
 
@@ -111,7 +93,7 @@ export class Storage {
   public saveProfile(profile: PlayerProfile): void {
     const current = this.readRaw();
     this.writeRaw({
-      version: 1,
+      version: 2,
       profile,
       activeRun: current.activeRun
     });
@@ -119,15 +101,15 @@ export class Storage {
 
   public loadActiveRun(): ActiveRunSnapshot | null {
     const run = this.readRaw().activeRun;
-    if (!run || !Array.isArray(run.encounters) || run.encounterIndex < 0) return null;
-    if (run.mode === 'classic' && run.encounterIndex >= run.encounters.length) return null;
+    if (!run || !Array.isArray(run.stops) || run.currentStopIndex < 0) return null;
+    if (run.currentStopIndex >= run.stops.length) return null;
     return run;
   }
 
   public saveActiveRun(run: ActiveRunSnapshot): void {
     const current = this.readRaw();
     this.writeRaw({
-      version: 1,
+      version: 2,
       profile: current.profile,
       activeRun: run
     });
@@ -136,7 +118,7 @@ export class Storage {
   public clearActiveRun(): void {
     const current = this.readRaw();
     this.writeRaw({
-      version: 1,
+      version: 2,
       profile: current.profile,
       activeRun: null
     });
