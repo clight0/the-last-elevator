@@ -1,6 +1,7 @@
 import type { FloorEncounter } from '../data/passengers';
 
 export type GameMode = 'classic' | 'endless';
+export type Difficulty = 'easy' | 'medium' | 'hard';
 
 export interface SavedPassenger {
   name: string;
@@ -12,6 +13,7 @@ export interface SavedPassenger {
 
 export interface ActiveRunSnapshot {
   mode: GameMode;
+  difficulty: Difficulty;
   shift: number;
   currentFloor: number;
   rescuedCount: number;
@@ -36,6 +38,7 @@ export interface PlayerProfile {
   bestRescued: number;
   highestShift: number;
   totalRuns: number;
+  lastDifficulty: Difficulty;
   endingsUnlocked: string[];
   discoveredAnomalies: string[];
   settings: PlayerSettings;
@@ -54,6 +57,7 @@ const DEFAULT_PROFILE: PlayerProfile = {
   bestRescued: 0,
   highestShift: 1,
   totalRuns: 0,
+  lastDifficulty: 'medium',
   endingsUnlocked: [],
   discoveredAnomalies: [],
   settings: {

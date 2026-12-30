@@ -2,14 +2,28 @@ import { ANOMALIES, type AnomalyId } from '../data/anomalies';
 import type { FloorEncounter, PassengerProfile } from '../data/passengers';
 import type { AudioEngine } from '../systems/AudioEngine';
 import type { Haptics } from '../systems/Haptics';
-import type { ActiveRunSnapshot, GameMode, PlayerProfile, SavedPassenger, Storage } from '../systems/Storage';
-import { formatFloorLabel, generateClassicDeck, generateEndlessEncounter } from './FloorGenerator';
+import type {
+  ActiveRunSnapshot,
+  Difficulty,
+  GameMode,
+  PlayerProfile,
+  SavedPassenger,
+  Storage
+} from '../systems/Storage';
+import {
+  DIFFICULTY_CONFIG,
+  formatFloorLabel,
+  formatFloorLabelWithF,
+  generateClassicDeck,
+  generateEndlessEncounter
+} from './FloorGenerator';
 
 export type EnginePhase =
   | 'menu'
   | 'descending'
   | 'opening'
   | 'inspecting'
+  | 'boarded_wait'
   | 'pursuit_window'
   | 'closing'
   | 'jumpscare'
@@ -26,9 +40,12 @@ export interface ToastMessage {
 export interface EngineSnapshot {
   phase: EnginePhase;
   mode: GameMode;
+  difficulty: Difficulty;
+  difficultyLabel: string;
   shift: number;
   currentFloor: number;
   floorLabel: string;
+  floorDisplay: string;
   stopNumber: number;
   totalStops: number;
   rescuedCount: number;
@@ -41,6 +58,7 @@ export interface EngineSnapshot {
   missedHumans: number[];
   encounter: FloorEncounter | null;
   approachProgress: number; // 0..1
+  humanBoardedThisFloor: boolean;
   pursuitTimerRatio: number; // 1..0
   uvOn: boolean;
   cctvOn: boolean;
@@ -53,7 +71,7 @@ export interface EngineSnapshot {
   toast: ToastMessage | null;
   stepPulseLevel: number;
   ghostPulseActive: boolean;
-  buttonsUnlocked: boolean;
+  canCloseDoor: boolean;
 }
 
 export class GameEngine {
@@ -65,6 +83,7 @@ export class GameEngine {
   private phase: EnginePhase = 'menu';
   private pausedFromPhase: EnginePhase = 'inspecting';
   private mode: GameMode = 'classic';
+  private difficulty: Difficulty = 'medium';
   private shift = 1;
   private encounters: FloorEncounter[] = [];
   private encounterIndex = 0;
@@ -79,15 +98,15 @@ export class GameEngine {
   private phaseElapsedMs = 0;
   private ambushStarted = false;
   private approachProgress = 0;
+  private humanBoardedThisFloor = false;
   private pursuitTimeLeftMs = 0;
-  private pursuitWindowMs = 1350;
+  private pursuitWindowMs = 1550;
   private lastStepIndex = -1;
   private stepPulseLevel = 0;
   private ghostPulseActive = false;
   private shakeIntensity = 0;
   private jumpscareElapsedMs = 0;
   private poundFeedbackDone = false;
-  private pendingAction: 'admit' | 'reject' | 'seal' | null = null;
   private uvOn = false;
   private cctvOn = false;
   private anomalyPingedThisFloor = false;
@@ -104,6 +123,7 @@ export class GameEngine {
     this.audio = audio;
     this.haptics = haptics;
     this.profile = storage.loadProfile();
+    this.difficulty = this.profile.lastDifficulty ?? 'medium';
     this.audio.setMuted(this.profile.settings.muted);
     this.haptics.setEnabled(this.profile.settings.haptics);
   }
@@ -115,6 +135,17 @@ export class GameEngine {
 
   public getProfile(): PlayerProfile {
     return this.profile;
+  }
+
+  public getDifficulty(): Difficulty {
+    return this.difficulty;
+  }
+
+  public setDifficulty(diff: Difficulty): void {
+    this.difficulty = diff;
+    this.profile.lastDifficulty = diff;
+    this.storage.saveProfile(this.profile);
+    this.emit(true);
   }
 
   public getActiveRunSave(): ActiveRunSnapshot | null {
@@ -138,12 +169,14 @@ export class GameEngine {
     return enabled;
   }
 
-  public startNewRun(mode: GameMode, shift = 1): void {
+  public startNewRun(mode: GameMode, shift = 1, difficulty?: Difficulty): void {
     this.audio.unlock();
     this.audio.playUiClick();
     this.haptics.tap();
 
     this.mode = mode;
+    this.difficulty = difficulty ?? this.difficulty;
+    this.profile.lastDifficulty = this.difficulty;
     this.shift = mode === 'endless' ? 1 : shift;
     this.encounterIndex = 0;
     this.rescuedList = [];
@@ -160,9 +193,9 @@ export class GameEngine {
     this.cctvOn = false;
 
     if (mode === 'classic') {
-      this.encounters = generateClassicDeck(this.shift);
+      this.encounters = generateClassicDeck(this.shift, this.difficulty);
     } else {
-      this.encounters = [generateEndlessEncounter(0, [])];
+      this.encounters = [generateEndlessEncounter(0, [], this.difficulty)];
     }
 
     this.profile.totalRuns += 1;
@@ -179,6 +212,7 @@ export class GameEngine {
     this.haptics.tap();
 
     this.mode = saved.mode;
+    this.difficulty = saved.difficulty ?? 'medium';
     this.shift = saved.shift;
     this.encounters = saved.encounters;
     this.encounterIndex = Math.min(saved.encounterIndex, this.encounters.length - 1);
@@ -231,7 +265,7 @@ export class GameEngine {
   }
 
   public restartCurrentRun(): void {
-    this.startNewRun(this.mode, this.shift);
+    this.startNewRun(this.mode, this.shift, this.difficulty);
   }
 
   public getPhase(): EnginePhase {
@@ -243,7 +277,12 @@ export class GameEngine {
   }
 
   public toggleUv(): boolean {
-    if (this.phase !== 'inspecting' && this.phase !== 'opening' && this.phase !== 'pursuit_window') {
+    if (
+      this.phase !== 'inspecting' &&
+      this.phase !== 'opening' &&
+      this.phase !== 'boarded_wait' &&
+      this.phase !== 'pursuit_window'
+    ) {
       return this.uvOn;
     }
     this.uvOn = !this.uvOn;
@@ -257,7 +296,12 @@ export class GameEngine {
   }
 
   public toggleCctv(): boolean {
-    if (this.phase !== 'inspecting' && this.phase !== 'opening' && this.phase !== 'pursuit_window') {
+    if (
+      this.phase !== 'inspecting' &&
+      this.phase !== 'opening' &&
+      this.phase !== 'boarded_wait' &&
+      this.phase !== 'pursuit_window'
+    ) {
       return this.cctvOn;
     }
     this.cctvOn = !this.cctvOn;
@@ -272,7 +316,6 @@ export class GameEngine {
 
   public notifyUvAimSweep(aimXRatio: number, aimYRatio: number): void {
     if (!this.uvOn || this.anomalyPingedThisFloor || this.phase !== 'inspecting') return;
-    // Trigger detection ping once player sweeps UV light near corridor center
     if (aimXRatio > 0.2 && aimXRatio < 0.8 && aimYRatio > 0.22 && aimYRatio < 0.82) {
       this.checkToolAnomalyDetection('uv');
     }
@@ -293,9 +336,9 @@ export class GameEngine {
     const cctvDetectable: AnomalyId[] = ['mirror_face', 'hasshaku', 'tendril_mimic', 'ghost_footsteps'];
 
     if (tool === 'uv' && uvDetectable.includes(enc.anomalyId)) {
-      this.recordAnomalyPing(`UV Anomalisi: ${ANOMALIES[enc.anomalyId].name}`);
+      this.recordAnomalyPing(`UV: ${ANOMALIES[enc.anomalyId].name}`);
     } else if (tool === 'cctv' && cctvDetectable.includes(enc.anomalyId)) {
-      this.recordAnomalyPing(`Kamera Uyarısı: ${ANOMALIES[enc.anomalyId].name}`);
+      this.recordAnomalyPing(`Kamera: ${ANOMALIES[enc.anomalyId].name}`);
     }
   }
 
@@ -303,7 +346,7 @@ export class GameEngine {
     this.anomalyPingedThisFloor = true;
     this.audio.playAnomalyPing();
     this.haptics.anomalyDetected();
-    this.showToast(message, true, 2400);
+    this.showToast(message, true, 2000);
     const enc = this.getCurrentEncounter();
     if (enc?.anomalyId) {
       this.unlockAnomalyCodex(enc.anomalyId);
@@ -318,120 +361,70 @@ export class GameEngine {
     }
   }
 
-  public decideAdmit(): void {
-    if (this.phase !== 'inspecting') return;
-    const enc = this.getCurrentEncounter();
-    if (!enc) return;
-
-    this.audio.unlock();
-    this.haptics.tap();
-
-    if (enc.isPursuit && enc.passenger) {
-      // Authentic Pursuit mechanic: rescue the runner first, then immediately start breach countdown!
-      this.boardPassenger(enc.passenger, enc.floor);
-      this.audio.playRescueChime();
-      this.audio.playAmbushAlarm();
-      this.haptics.anomalyDetected();
-      this.phase = 'pursuit_window';
-      this.phaseElapsedMs = 0;
-      this.pursuitWindowMs = this.mode === 'endless' ? 1200 : Math.max(1150, 1650 - (this.shift - 1) * 140);
-      this.pursuitTimeLeftMs = this.pursuitWindowMs;
-      this.showToast('YOLCU ALINDI — HEMEN KAPIYI KAPAT!', true, 1600);
-      this.emit(true);
-      return;
-    }
-
-    if (enc.kind === 'anomaly') {
-      this.triggerJumpscare(
-        enc.anomalyId ? `${ANOMALIES[enc.anomalyId].name} kabine girdi!` : 'Anomali kabine sızdı!',
-        enc.anomalyId
-      );
-      return;
-    }
-
-    if (enc.passenger) {
-      this.boardPassenger(enc.passenger, enc.floor);
-      this.score += 120 + this.streak * 20;
-      this.streak += 1;
-      this.audio.playRescueChime();
-      this.haptics.rescue();
-      this.showToast(`Kurtarıldı: ${enc.passenger.name}`, false, 1500);
-    }
-
-    this.pendingAction = 'admit';
-    this.startClosing(false);
-  }
-
-  public decideReject(): void {
-    if (this.phase !== 'inspecting') return;
-    const enc = this.getCurrentEncounter();
-    if (!enc) return;
-
-    this.audio.unlock();
-    this.pendingAction = 'reject';
-
-    if (enc.kind === 'anomaly') {
-      this.anomaliesCaught += 1;
-      this.score += 160 + this.streak * 25;
-      this.streak += 1;
-      if (enc.anomalyId) this.unlockAnomalyCodex(enc.anomalyId);
-      this.showToast('Anomali reddedildi — kapı kapanıyor.', false, 1500);
-    } else if (enc.kind === 'human' || enc.kind === 'hidden_survivor') {
-      this.missedHumans.push(enc.floor);
-      this.streak = 0;
-      this.showToast(`${formatFloorLabel(enc.floor)} katındaki yolcu geride bırakıldı.`, true, 1700);
-    }
-
-    this.startClosing(false);
-  }
-
-  public decideSeal(): void {
-    // Classic rule: during opening, doors cannot be interrupted until open (unless emergency ambush already visible)
+  /**
+   * Core single-button action: closing the elevator doors decides whether to let the approaching figure in or lock them out.
+   */
+  public closeDoor(): void {
     if (this.phase === 'opening') {
       const enc = this.getCurrentEncounter();
       if (!enc?.isAmbush) {
-        this.showToast('Kapı henüz tamamen açılmadı.', false, 900);
+        this.showToast('Kapı henüz tamamen açılmadı.', false, 800);
         return;
       }
     }
 
-    if (this.phase !== 'inspecting' && this.phase !== 'pursuit_window' && this.phase !== 'opening') {
+    if (
+      this.phase !== 'inspecting' &&
+      this.phase !== 'boarded_wait' &&
+      this.phase !== 'pursuit_window' &&
+      this.phase !== 'opening'
+    ) {
       return;
     }
 
     const enc = this.getCurrentEncounter();
     if (!enc) return;
 
+    const scoreMul = DIFFICULTY_CONFIG[this.difficulty].scoreMul;
     this.audio.unlock();
 
     if (this.phase === 'pursuit_window') {
       this.anomaliesCaught += 1;
-      this.score += 240 + this.streak * 30;
+      this.score += Math.round((240 + this.streak * 30) * scoreMul);
       this.streak += 1;
       this.unlockAnomalyCodex('pursuer');
-      this.showToast('Takipçi dışarıda kaldı! Harika refleks.', false, 1600);
-      this.pendingAction = 'seal';
+      this.showToast('Takipçi dışarıda kaldı!', false, 1400);
       this.startClosing(true);
+      return;
+    }
+
+    if (this.phase === 'boarded_wait') {
+      // Safe human already boarded; proceed to next floor
+      this.startClosing(false);
       return;
     }
 
     if (enc.kind === 'anomaly') {
       this.anomaliesCaught += 1;
-      this.score += 180 + this.streak * 25;
+      this.score += Math.round((180 + this.streak * 25) * scoreMul);
       this.streak += 1;
       if (enc.anomalyId) this.unlockAnomalyCodex(enc.anomalyId);
-      this.showToast('Kapı mühürlendi — tehdit engellendi!', false, 1500);
-    } else {
-      this.missedHumans.push(enc.floor);
-      this.streak = 0;
-      this.showToast('Kapı erken kapatıldı — yolcu kaçırıldı.', true, 1500);
+      this.showToast('Tehdit dışarıda bırakıldı!', false, 1400);
+      this.startClosing(true);
+      return;
     }
 
-    this.pendingAction = 'seal';
+    if ((enc.kind === 'human' || enc.kind === 'hidden_survivor') && !this.humanBoardedThisFloor) {
+      this.missedHumans.push(enc.floor);
+      this.streak = 0;
+      this.showToast(`${formatFloorLabelWithF(enc.floor)} katındaki yolcu geride kaldı.`, true, 1500);
+    }
+
     this.startClosing(true);
   }
 
   private boardPassenger(passenger: PassengerProfile, floor: number): void {
+    this.humanBoardedThisFloor = true;
     this.rescuedList.push({
       name: passenger.name,
       badgeId: passenger.badgeId,
@@ -446,13 +439,13 @@ export class GameEngine {
     this.phaseElapsedMs = 0;
     this.doorOpen = 0;
     this.approachProgress = 0;
+    this.humanBoardedThisFloor = false;
     this.ambushStarted = false;
     this.lastStepIndex = -1;
     this.stepPulseLevel = 0;
     this.ghostPulseActive = false;
     this.anomalyPingedThisFloor = false;
     this.poundFeedbackDone = false;
-    this.pendingAction = null;
     this.uvOn = false;
     this.cctvOn = false;
     this.audio.setHumActive(true);
@@ -473,7 +466,7 @@ export class GameEngine {
     this.phase = 'jumpscare';
     this.jumpscareElapsedMs = 0;
     this.deathReason = reason;
-    this.shakeIntensity = 22;
+    this.shakeIntensity = 24;
     this.uvOn = false;
     this.cctvOn = false;
     this.audio.setHumActive(false);
@@ -510,7 +503,7 @@ export class GameEngine {
         uvWatermarkValid: true,
         uvWatermarkText: ''
       }));
-      this.encounters.push(generateEndlessEncounter(this.encounterIndex, boardedProfiles));
+      this.encounters.push(generateEndlessEncounter(this.encounterIndex, boardedProfiles, this.difficulty));
     }
 
     this.beginFloorArrival();
@@ -521,6 +514,7 @@ export class GameEngine {
     this.audio.setHumActive(false);
     this.phase = 'shift_complete';
     const rescued = this.rescuedList.length;
+    const scoreMul = DIFFICULTY_CONFIG[this.difficulty].scoreMul;
 
     let endingId = 'partial_escape';
     if (rescued >= 15) {
@@ -528,12 +522,12 @@ export class GameEngine {
       this.endingTitle = 'Kusursuz Tahliye (15/15)';
       this.endingSummary =
         'Zemin kata indiğinde kabindeki herkes nefes alıyordu. Koridorların karanlığını yendin.';
-      this.score += 1000;
+      this.score += Math.round(1000 * scoreMul);
     } else if (rescued >= 10) {
       endingId = 'survivor_shift';
       this.endingTitle = 'Vardiya Tamamlandı';
       this.endingSummary = `${rescued} yolcuyu kurtararak 1. kata ulaştın. Geride kalanlar için asansör tekrar çağrılıyor.`;
-      this.score += 450;
+      this.score += Math.round(450 * scoreMul);
     } else {
       endingId = 'silent_lobby';
       this.endingTitle = 'Sessiz Lobi';
@@ -561,6 +555,7 @@ export class GameEngine {
     const enc = this.getCurrentEncounter();
     this.storage.saveActiveRun({
       mode: this.mode,
+      difficulty: this.difficulty,
       shift: this.shift,
       currentFloor: enc?.floor ?? 50,
       rescuedCount: this.rescuedList.length,
@@ -593,7 +588,12 @@ export class GameEngine {
       this.toast = null;
     }
 
-    if (this.phase === 'menu' || this.phase === 'paused' || this.phase === 'shift_complete' || this.phase === 'gameover') {
+    if (
+      this.phase === 'menu' ||
+      this.phase === 'paused' ||
+      this.phase === 'shift_complete' ||
+      this.phase === 'gameover'
+    ) {
       return;
     }
 
@@ -601,7 +601,7 @@ export class GameEngine {
     this.phaseElapsedMs += dtMs;
 
     if (this.phase === 'descending') {
-      if (this.phaseElapsedMs >= 1150) {
+      if (this.phaseElapsedMs >= 1050) {
         this.audio.setHumActive(false);
         this.audio.playDing();
         this.audio.playDoorOpen();
@@ -613,7 +613,7 @@ export class GameEngine {
     }
 
     if (this.phase === 'opening') {
-      this.doorOpen = Math.min(1, this.phaseElapsedMs / 680);
+      this.doorOpen = Math.min(1, this.phaseElapsedMs / 640);
       if (this.doorOpen >= 1) {
         this.phase = 'inspecting';
         this.phaseElapsedMs = 0;
@@ -626,7 +626,6 @@ export class GameEngine {
     }
 
     if (this.phase === 'inspecting' && enc) {
-      // Handle delayed ambush / hidden survivor reveal
       if (enc.isAmbush && !this.ambushStarted) {
         if (this.phaseElapsedMs >= enc.ambushDelayMs) {
           this.ambushStarted = true;
@@ -638,7 +637,7 @@ export class GameEngine {
               ? 'KIZIL KESİNTİ! KAPIYI KAPAT!'
               : 'PUSU! HEMEN KAPIYI KAPAT!',
             true,
-            1500
+            1400
           );
         } else {
           this.approachProgress = 0.05;
@@ -649,7 +648,7 @@ export class GameEngine {
       const moveElapsed = enc.isAmbush ? this.phaseElapsedMs - enc.ambushDelayMs : this.phaseElapsedMs;
       this.approachProgress = Math.min(1, Math.max(0, moveElapsed / enc.approachDurationMs));
 
-      // Audio pulse steps
+      // Audio pulse footsteps
       const def = enc.anomalyId ? ANOMALIES[enc.anomalyId] : null;
       const stepIdx = Math.floor(this.approachProgress * 5);
       if (stepIdx > this.lastStepIndex && this.approachProgress < 0.98) {
@@ -663,26 +662,58 @@ export class GameEngine {
           this.stepPulseLevel = enc.isAmbush ? 1 : 0.65;
           this.ghostPulseActive = false;
         } else {
-          // Hasshaku / Mirror-Face are eerily silent!
           this.ghostPulseActive = false;
           this.stepPulseLevel = 0;
         }
       }
 
-      // Auto-timeout when threat reaches open cab door
+      // When approaching visitor reaches the elevator threshold:
       if (this.approachProgress >= 1) {
         if (enc.kind === 'anomaly') {
           this.triggerJumpscare(
-            enc.anomalyId ? `${ANOMALIES[enc.anomalyId].name} yetişti ve içeri girdi!` : 'Anomali içeri girdi!',
+            enc.anomalyId
+              ? `${ANOMALIES[enc.anomalyId].name} kabine girdi!`
+              : 'Anomali kabine girdi!',
             enc.anomalyId
           );
-        } else if (enc.isPursuit && enc.passenger) {
-          // Runner reached cab; auto-board them and start urgent pursuit seal window
-          this.decideAdmit();
-        } else {
-          // Gentle waiting window for real humans — keep inspecting until player decides
-          this.approachProgress = 0.92;
+          return;
         }
+
+        // Real human boards the elevator automatically!
+        if (enc.passenger && !this.humanBoardedThisFloor) {
+          this.boardPassenger(enc.passenger, enc.floor);
+          const scoreMul = DIFFICULTY_CONFIG[this.difficulty].scoreMul;
+          this.score += Math.round((120 + this.streak * 20) * scoreMul);
+          this.streak += 1;
+          this.audio.playRescueChime();
+          this.haptics.rescue();
+
+          if (enc.isPursuit) {
+            this.audio.playAmbushAlarm();
+            this.haptics.anomalyDetected();
+            this.phase = 'pursuit_window';
+            this.phaseElapsedMs = 0;
+            this.pursuitWindowMs = DIFFICULTY_CONFIG[this.difficulty].pursuitMs;
+            this.pursuitTimeLeftMs = this.pursuitWindowMs;
+            this.showToast('YOLCU BİNDİ — HEMEN KAPIYI KAPAT!', true, 1600);
+            this.emit(true);
+            return;
+          }
+
+          this.showToast(`Bindi: ${enc.passenger.name} (${this.rescuedList.length}/15)`, false, 1600);
+          this.phase = 'boarded_wait';
+          this.phaseElapsedMs = 0;
+          this.emit(true);
+          return;
+        }
+      }
+      return;
+    }
+
+    if (this.phase === 'boarded_wait') {
+      // Gentle auto-close after human boards so flow stays snappy if player forgets
+      if (this.phaseElapsedMs >= 1450) {
+        this.startClosing(false);
       }
       return;
     }
@@ -690,29 +721,24 @@ export class GameEngine {
     if (this.phase === 'pursuit_window') {
       this.pursuitTimeLeftMs -= dtMs;
       if (this.pursuitTimeLeftMs <= 0) {
-        this.triggerJumpscare('Takipçi kapı kapanmadan kabine daldı!', 'pursuer');
+        this.triggerJumpscare('Takipçi kapı kapanmadan içeri daldı!', 'pursuer');
       }
       return;
     }
 
     if (this.phase === 'closing') {
-      const speed = this.pendingAction === 'seal' ? 3.2 : 1.75;
-      this.doorOpen = Math.max(0, this.doorOpen - dtSeconds * speed);
+      this.doorOpen = Math.max(0, this.doorOpen - dtSeconds * 3.1);
 
-      // Threat pounding on wired glass right after doors close past breach threshold
       if (
         !this.poundFeedbackDone &&
         enc?.kind === 'anomaly' &&
-        this.pendingAction !== 'admit' &&
         this.doorOpen < (enc.anomalyId ? ANOMALIES[enc.anomalyId].doorBreachThreshold : 0.32)
       ) {
         this.poundFeedbackDone = true;
-        if (this.pendingAction === 'seal' || enc.isAmbush) {
-          this.audio.playDoorPound();
-          this.haptics.doorPound();
-          this.shakeIntensity = 14;
-          this.doorCracks = Math.min(4, this.doorCracks + 1);
-        }
+        this.audio.playDoorPound();
+        this.haptics.doorPound();
+        this.shakeIntensity = 14;
+        this.doorCracks = Math.min(4, this.doorCracks + 1);
       }
 
       if (this.doorOpen <= 0) {
@@ -737,9 +763,12 @@ export class GameEngine {
     return {
       phase: this.phase,
       mode: this.mode,
+      difficulty: this.difficulty,
+      difficultyLabel: DIFFICULTY_CONFIG[this.difficulty].label,
       shift: this.shift,
       currentFloor,
-      floorLabel: formatFloorLabel(currentFloor),
+      floorLabel: formatFloorLabelWithF(currentFloor),
+      floorDisplay: formatFloorLabel(currentFloor),
       stopNumber: this.encounterIndex + 1,
       totalStops: this.mode === 'classic' ? this.encounters.length : 0,
       rescuedCount: this.rescuedList.length,
@@ -752,6 +781,7 @@ export class GameEngine {
       missedHumans: this.missedHumans,
       encounter: enc,
       approachProgress: this.approachProgress,
+      humanBoardedThisFloor: this.humanBoardedThisFloor,
       pursuitTimerRatio: this.pursuitWindowMs > 0 ? Math.max(0, this.pursuitTimeLeftMs / this.pursuitWindowMs) : 0,
       uvOn: this.uvOn,
       cctvOn: this.cctvOn,
@@ -764,7 +794,11 @@ export class GameEngine {
       toast: this.toast,
       stepPulseLevel: this.stepPulseLevel,
       ghostPulseActive: this.ghostPulseActive,
-      buttonsUnlocked: this.phase === 'inspecting' || this.phase === 'pursuit_window'
+      canCloseDoor:
+        this.phase === 'inspecting' ||
+        this.phase === 'boarded_wait' ||
+        this.phase === 'pursuit_window' ||
+        (this.phase === 'opening' && Boolean(enc?.isAmbush))
     };
   }
 

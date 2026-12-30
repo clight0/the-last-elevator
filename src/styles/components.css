@@ -68,7 +68,7 @@
   position: absolute;
   left: 12px;
   right: 12px;
-  bottom: 12px;
+  bottom: 44px;
   padding: 8px 12px;
   border-radius: var(--radius-sm);
   background: rgba(8, 10, 14, 0.84);
@@ -779,6 +779,46 @@
   border-color: var(--accent-brass);
   background: rgba(200, 155, 60, 0.12);
   color: var(--accent-brass-bright);
+}
+
+.difficulty-selector {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.diff-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 6px 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-steel);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.diff-btn__sub {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.diff-btn.is-selected {
+  border-color: var(--accent-brass);
+  background: rgba(200, 155, 60, 0.16);
+  color: var(--accent-brass-bright);
+}
+
+.diff-btn--hard.is-selected {
+  border-color: rgba(239, 68, 68, 0.72);
+  background: rgba(127, 29, 29, 0.28);
+  color: #fecaca;
 }
 
 .menu-footer {

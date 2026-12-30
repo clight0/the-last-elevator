@@ -1,12 +1,12 @@
-# The Last Elevator — Son Asansör (Mobil / 9:16)
+# Elevator (Mobil / 9:16)
 
-50. kattan 1. kata inen son asansörde 15 insanı kurtarmaya ve anomalileri/taklitçileri dışarıda tutmaya çalıştığınız, **mobil öncelikli (9:16 dikey)** korku ve gözlem oyunu. Viral indie korku oyunu *The Last Elevator* mekaniklerinden esinlenilerek UV fener, kimlik kartı inceleme, yolcu listesi doğrulama, kamera (CCTV), ses nabzı monitörü, tam PWA desteği ve Capacitor Android APK yapısıyla geliştirilmiştir.
+50. kattan 1. kata inen asansörde karşıdan gelen yolcular otomatik biner; canavarları/anomalileri **kapıyı kapatarak** dışarıda tuttuğunuz, **mobil öncelikli (9:16 dikey)** korku ve gözlem oyunu. **Kolay / Orta / Zor** modları, karanlık beton koridor görünümü, sağ panel 7-segment göstergesi, UV fener, kimlik/liste doğrulama, tam PWA desteği ve Capacitor Android APK yapısıyla geliştirilmiştir.
 
 ## 📲 Android APK İndir
 
 En güncel **imzalı (release)** Android APK sürümünü doğrudan GitHub Releases üzerinden indirebilirsiniz:
 
-- **[⬇️ Son Sürümü İndir (the-last-elevator-v1.0.0.apk)](https://github.com/clight0/the-last-elevator/releases/latest/download/the-last-elevator-v1.0.0.apk)**
+- **[⬇️ Son Sürümü İndir (the-last-elevator-v1.1.0.apk)](https://github.com/clight0/the-last-elevator/releases/latest/download/the-last-elevator-v1.1.0.apk)**
 - **[📦 Tüm Sürümler (Releases)](https://github.com/clight0/the-last-elevator/releases)**
 
 ### Sabit İmza Bilgisi (Güncellemeler İçin)

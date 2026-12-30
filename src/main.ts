@@ -77,6 +77,13 @@ function boot(): void {
 
   engine.setListener((snap) => ui.update(snap));
 
+  // Allow tapping the in-world right-side elevator panel >|< button directly
+  canvas.addEventListener('pointerdown', (e) => {
+    if (renderer.isPanelCloseHit(e.clientX, e.clientY) && engine.getSnapshot().canCloseDoor) {
+      engine.closeDoor();
+    }
+  });
+
   // Pointer Events UV flashlight aiming (-45px Y offset on touch)
   bindCanvasPointerAim(canvas, (point) => {
     renderer.setAim(point);

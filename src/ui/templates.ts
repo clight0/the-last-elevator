@@ -87,17 +87,9 @@ export function renderAppShell(): string {
       </div>
 
       <div class="decision-row">
-        <button type="button" class="decision-btn decision-btn--admit" id="btn-admit">
-          <span>İçeri Al</span>
-          <span class="decision-btn__sub">İNSAN</span>
-        </button>
-        <button type="button" class="decision-btn decision-btn--reject" id="btn-reject">
-          <span>Reddet</span>
-          <span class="decision-btn__sub">ANOMALİ</span>
-        </button>
-        <button type="button" class="decision-btn decision-btn--seal" id="btn-seal">
-          <span>Kapıyı Kapat</span>
-          <span class="decision-btn__sub">ACİL KİLİT</span>
+        <button type="button" class="decision-btn decision-btn--seal" id="btn-seal" style="min-height: 62px; font-size: 15px;">
+          <span id="btn-seal-label">Kapıyı Kapat &nbsp;&gt;|&lt;</span>
+          <span class="decision-btn__sub" id="btn-seal-sub">YOLCULAR KENDİ BİNER • ANOMALİ GELİRSE KAPAT</span>
         </button>
       </div>
     </footer>
@@ -155,10 +147,10 @@ export function renderAppShell(): string {
     <!-- MAIN MENU OVERLAY -->
     <div class="overlay-screen" id="screen-menu">
       <div class="menu-hero">
-        <span class="menu-led">50F → 01F • SON ASANSÖR</span>
-        <h1 class="menu-title">The Last Elevator</h1>
+        <span class="menu-led">50F → 01F</span>
+        <h1 class="menu-title">Elevator</h1>
         <p class="menu-subtitle">
-          İnsanları içeri al, anomalileri dışarıda tut. Yansımaya, sese, UV ışığına ve kimliklere güven.
+          Karşıdan gelenler asansöre biner. İnsanlara izin ver, canavarları kapıyı kapatarak dışarıda tut.
         </p>
       </div>
 
@@ -182,6 +174,21 @@ export function renderAppShell(): string {
           Vardiyaya Devam Et
         </button>
 
+        <div class="difficulty-selector" role="group" aria-label="Zorluk Seviyesi">
+          <button type="button" class="diff-btn" id="btn-diff-easy">
+            <span>Kolay</span>
+            <span class="diff-btn__sub">Yavaş</span>
+          </button>
+          <button type="button" class="diff-btn is-selected" id="btn-diff-medium">
+            <span>Orta</span>
+            <span class="diff-btn__sub">Standart</span>
+          </button>
+          <button type="button" class="diff-btn diff-btn--hard" id="btn-diff-hard">
+            <span>Zor</span>
+            <span class="diff-btn__sub">Hızlı</span>
+          </button>
+        </div>
+
         <div class="mode-selector" role="group" aria-label="Oyun Modu">
           <button type="button" class="mode-btn is-selected" id="btn-mode-classic">
             <span>Klasik (50F → 1F)</span>
@@ -193,7 +200,7 @@ export function renderAppShell(): string {
           </button>
         </div>
 
-        <button type="button" class="primary-btn" id="btn-start-game">Vardiyayı Başlat</button>
+        <button type="button" class="primary-btn" id="btn-start-game">Başlat</button>
       </div>
 
       <div class="menu-footer">

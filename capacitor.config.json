@@ -1,6 +1,6 @@
 {
   "appId": "com.clight0.thelastelevator",
-  "appName": "The Last Elevator",
+  "appName": "Elevator",
   "webDir": "dist",
   "android": {
     "backgroundColor": "#090a0d",

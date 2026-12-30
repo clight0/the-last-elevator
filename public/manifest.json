@@ -1,7 +1,7 @@
 {
-  "name": "The Last Elevator",
-  "short_name": "Last Elevator",
-  "description": "50. kattan 1. kata inen son asansörde insanları kurtar, anomalileri dışarıda tut.",
+  "name": "Elevator",
+  "short_name": "Elevator",
+  "description": "50. kattan 1. kata inen asansörde insanları içeri al, anomalileri kapıyı kapatarak dışarıda tut.",
   "lang": "tr",
   "dir": "ltr",
   "start_url": "./",

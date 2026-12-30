@@ -1,11 +1,11 @@
 import { ANOMALY_LIST } from '../data/anomalies';
-import { formatFloorLabel } from '../game/FloorGenerator';
+import { formatFloorLabelWithF } from '../game/FloorGenerator';
 import type { EngineSnapshot, GameEngine } from '../game/GameEngine';
 import { DecisionGuard } from '../input/DecisionGuard';
 import { bindLongPressHint, bindVerticalSwipe } from '../input/PointerController';
 import type { CapacitorBridge } from '../systems/CapacitorBridge';
 import type { PwaInstall } from '../systems/PwaInstall';
-import type { GameMode } from '../systems/Storage';
+import type { Difficulty, GameMode } from '../systems/Storage';
 
 type ManifestTab = 'boarded' | 'building' | 'codex';
 
@@ -13,9 +13,10 @@ export class UIController {
   private readonly engine: GameEngine;
   private readonly pwaInstall: PwaInstall;
   private readonly bridge: CapacitorBridge;
-  private readonly guard = new DecisionGuard(420);
+  private readonly guard = new DecisionGuard(360);
 
   private selectedMode: GameMode = 'classic';
+  private selectedDifficulty: Difficulty = 'medium';
   private manifestTab: ManifestTab = 'boarded';
   private idUvActive = false;
   private idZoomed = false;
@@ -33,16 +34,34 @@ export class UIController {
     this.engine = engine;
     this.pwaInstall = pwaInstall;
     this.bridge = bridge;
+    this.selectedDifficulty = this.engine.getDifficulty();
 
     this.bindEvents();
     this.bindBackBehavior();
     this.pwaInstall.subscribe(() => this.refreshInstallButton());
     this.refreshInstallButton();
+    this.refreshDifficultyButtons();
     this.refreshMenuStats();
   }
 
+  private refreshDifficultyButtons(): void {
+    this.el('btn-diff-easy').classList.toggle('is-selected', this.selectedDifficulty === 'easy');
+    this.el('btn-diff-medium').classList.toggle('is-selected', this.selectedDifficulty === 'medium');
+    this.el('btn-diff-hard').classList.toggle('is-selected', this.selectedDifficulty === 'hard');
+  }
+
   private bindEvents(): void {
-    // Main Menu controls
+    // Difficulty selector (Kolay / Orta / Zor)
+    const setDiff = (d: Difficulty): void => {
+      this.selectedDifficulty = d;
+      this.engine.setDifficulty(d);
+      this.refreshDifficultyButtons();
+    };
+    this.el('btn-diff-easy').addEventListener('click', () => setDiff('easy'));
+    this.el('btn-diff-medium').addEventListener('click', () => setDiff('medium'));
+    this.el('btn-diff-hard').addEventListener('click', () => setDiff('hard'));
+
+    // Game mode selector
     this.el('btn-mode-classic').addEventListener('click', () => {
       this.selectedMode = 'classic';
       this.el('btn-mode-classic').classList.add('is-selected');
@@ -57,7 +76,7 @@ export class UIController {
 
     this.el('btn-start-game').addEventListener('click', () => {
       const shift = Math.min(3, this.engine.getProfile().highestShift);
-      this.engine.startNewRun(this.selectedMode, shift);
+      this.engine.startNewRun(this.selectedMode, shift, this.selectedDifficulty);
     });
 
     this.el('btn-resume-save').addEventListener('click', () => {
@@ -150,10 +169,18 @@ export class UIController {
     bindVerticalSwipe(this.el('swipe-up-handle'), 'up', () => this.openManifestSheet());
     this.el('swipe-up-handle').addEventListener('click', () => this.openManifestSheet());
 
-    // Primary decision buttons guarded against two-finger simultaneous taps & rapid double-taps
-    this.bindDecisionButton('btn-admit', () => this.engine.decideAdmit());
-    this.bindDecisionButton('btn-reject', () => this.engine.decideReject());
-    this.bindDecisionButton('btn-seal', () => this.engine.decideSeal());
+    // Single primary decision button guarded against multi-touch/double-tap
+    const sealBtn = this.el<HTMLButtonElement>('btn-seal');
+    sealBtn.addEventListener('pointerdown', (e) => {
+      if (sealBtn.disabled) return;
+      if (!this.guard.tryAcquire(e.pointerId)) {
+        e.preventDefault();
+        return;
+      }
+      this.engine.closeDoor();
+    });
+    sealBtn.addEventListener('pointerup', (e) => this.guard.release(e.pointerId));
+    sealBtn.addEventListener('pointercancel', (e) => this.guard.release(e.pointerId));
 
     // ID Card Sheet controls + swipe-down to close
     this.el('btn-close-id').addEventListener('click', () => this.closeIdSheet());
@@ -193,20 +220,20 @@ export class UIController {
       });
     }
 
-    // Desktop keyboard shortcuts preserved alongside Pointer Events
+    // Desktop keyboard shortcuts
     window.addEventListener('keydown', (e) => {
-      if (this.engine.getPhase() !== 'inspecting' && this.engine.getPhase() !== 'pursuit_window') return;
-      if (e.key === ' ' || e.key.toLowerCase() === 'a') {
+      if (
+        this.engine.getPhase() !== 'inspecting' &&
+        this.engine.getPhase() !== 'boarded_wait' &&
+        this.engine.getPhase() !== 'pursuit_window'
+      ) {
+        return;
+      }
+      if (e.key === ' ' || e.key.toLowerCase() === 's' || e.key === 'Enter') {
         e.preventDefault();
         if (this.guard.tryAcquire(-1)) {
-          this.engine.decideAdmit();
+          this.engine.closeDoor();
           this.guard.release(-1);
-        }
-      } else if (e.key.toLowerCase() === 's' || e.key.toLowerCase() === 'r') {
-        e.preventDefault();
-        if (this.guard.tryAcquire(-2)) {
-          this.engine.decideSeal();
-          this.guard.release(-2);
         }
       } else if (e.key.toLowerCase() === 'u') {
         this.engine.toggleUv();
@@ -214,20 +241,6 @@ export class UIController {
         this.engine.toggleCctv();
       }
     });
-  }
-
-  private bindDecisionButton(id: string, action: () => void): void {
-    const btn = this.el<HTMLButtonElement>(id);
-    btn.addEventListener('pointerdown', (e) => {
-      if (btn.disabled) return;
-      if (!this.guard.tryAcquire(e.pointerId)) {
-        e.preventDefault();
-        return;
-      }
-      action();
-    });
-    btn.addEventListener('pointerup', (e) => this.guard.release(e.pointerId));
-    btn.addEventListener('pointercancel', (e) => this.guard.release(e.pointerId));
   }
 
   private bindBackBehavior(): void {
@@ -320,13 +333,7 @@ export class UIController {
 
     const apkLink = document.getElementById('link-apk-download');
     if (apkLink) {
-      let isNative = false;
-      try {
-        isNative = this.pwaInstall.isNativeApp();
-      } catch {
-        isNative = false;
-      }
-      apkLink.classList.toggle('is-hidden', isNative);
+      apkLink.classList.toggle('is-hidden', this.pwaInstall.isNativeApp());
     }
   }
 
@@ -348,7 +355,7 @@ export class UIController {
     const resumeBtn = this.el('btn-resume-save');
     if (saved) {
       resumeBtn.classList.remove('is-hidden');
-      resumeBtn.textContent = `Vardiyaya Devam Et (${formatFloorLabel(saved.currentFloor)} • ${saved.rescuedCount} kişi)`;
+      resumeBtn.textContent = `Devam Et (${formatFloorLabelWithF(saved.currentFloor)} • ${saved.rescuedCount} kişi)`;
     } else {
       resumeBtn.classList.add('is-hidden');
     }
@@ -375,7 +382,7 @@ export class UIController {
     container.innerHTML = `
       <div class="${cardClasses.join(' ')}" id="id-card-tap-area" role="button" tabindex="0">
         <div class="id-card__header">
-          <span>VİNH-KULE SAKİN KARTI</span>
+          <span>BİNA SAKİN KARTI</span>
           <span>${this.idZoomed ? 'KÜÇÜLT' : 'BÜYÜT'}</span>
         </div>
         <div class="id-card__content">
@@ -391,7 +398,7 @@ export class UIController {
             </div>
             <div>
               <div class="id-field__label">KAT / DAİRE</div>
-              <div class="id-field__value">${formatFloorLabel(p.idFloor)} • ${p.room}</div>
+              <div class="id-field__value">${formatFloorLabelWithF(p.idFloor)} • ${p.room}</div>
             </div>
           </div>
         </div>
@@ -421,7 +428,7 @@ export class UIController {
       const list = snap?.rescuedList ?? [];
       const currentBadge = snap?.encounter?.passenger?.badgeId ?? '';
       if (list.length === 0) {
-        content.innerHTML = `<div class="list-item"><div class="list-item__desc">Henüz asansöre alınan yolcu yok.</div></div>`;
+        content.innerHTML = `<div class="list-item"><div class="list-item__desc">Henüz asansöre binen yolcu yok.</div></div>`;
         return;
       }
       content.innerHTML = list
@@ -434,7 +441,7 @@ export class UIController {
               <span class="list-item__meta">${r.badgeId}</span>
             </div>
             <div class="list-item__desc">
-              ${formatFloorLabel(r.floor)} • ${r.room}
+              ${formatFloorLabelWithF(r.floor)} • ${r.room}
               ${isDup ? ' — <strong>UYARI: AYNI KİMLİK KAPI DIŞINDA!</strong>' : ''}
             </div>
           </div>`;
@@ -450,27 +457,27 @@ export class UIController {
         <div class="list-item">
           <div class="list-item__top">
             <span class="list-item__name">Aktif Kat Kontrolü</span>
-            <span class="list-item__meta">${formatFloorLabel(currentFloor)}</span>
+            <span class="list-item__meta">${formatFloorLabelWithF(currentFloor)}</span>
           </div>
           <div class="list-item__desc">
-            • Koridor duvarındaki kat tabelası <strong>${formatFloorLabel(currentFloor)}</strong> olmalıdır.<br/>
+            • Koridor duvarındaki kat tabelası <strong>${formatFloorLabelWithF(currentFloor)}</strong> olmalıdır.<br/>
             • Kabindeki tüm yolcular benzersiz <code>KRT-XXXX</code> kartı taşır.<br/>
-            ${p ? `• Kapıdaki kayıt: <strong>${p.name}</strong> (${p.badgeId} — ${formatFloorLabel(p.idFloor)})` : '• Bu katta kayıtlı yolcu kartı algılanmadı.'}
+            ${p ? `• Kapıdaki kayıt: <strong>${p.name}</strong> (${p.badgeId} — ${formatFloorLabelWithF(p.idFloor)})` : '• Bu katta kayıtlı yolcu kartı algılanmadı.'}
           </div>
         </div>
         <div class="list-item">
-          <div class="list-item__name">Tahliye Kuralları</div>
+          <div class="list-item__name">Oynanış Kuralları</div>
           <div class="list-item__desc">
-            1. Gerçek insanların yansıması vardır ve yürürken hafifçe sallanır.<br/>
-            2. Takipçi (kovalanan yolcu) geldiğinde <strong>önce İçeri Al</strong>, ardından sayaç bitmeden <strong>Kapıyı Kapat</strong>.<br/>
-            3. Kızıl Kesinti veya Pusu sırasında tereddüt etmeden kapıyı kilitle.
+            1. Karşıdan gelenler asansöre <strong>otomatik biner</strong>.<br/>
+            2. Gerçek insansa kapıyı açık bırak; binince <strong>Kapıyı Kapat</strong>'a bas.<br/>
+            3. Canavar / anomali görürsen asansöre binmeden <strong>Kapıyı Kapat</strong>!<br/>
+            4. Sağdaki asansör panelindeki <strong>&gt;|&lt;</strong> tuşuna da dokunabilirsin.
           </div>
         </div>
       `;
       return;
     }
 
-    // Codex tab
     const discovered = this.engine.getProfile().discoveredAnomalies;
     content.innerHTML = ANOMALY_LIST.map((a) => {
       const isDiscovered = discovered.includes(a.id);
@@ -499,14 +506,15 @@ export class UIController {
     this.latestSnap = snap;
     const prev = this.lastRenderedSnap;
 
-    // HUD basic fields
     this.el('hud-floor').textContent = snap.floorLabel;
     this.el('hud-rescued').textContent =
       snap.mode === 'classic'
         ? `${String(snap.rescuedCount).padStart(2, '0')} / 15`
         : `${String(snap.rescuedCount).padStart(2, '0')}`;
     this.el('hud-shift-label').textContent =
-      snap.mode === 'classic' ? `VARDİYA ${snap.shift}` : 'SONSUZ MOD';
+      snap.mode === 'classic'
+        ? `${snap.difficultyLabel.toUpperCase()} • V${snap.shift}`
+        : `${snap.difficultyLabel.toUpperCase()} • ∞`;
     this.el('hud-score').textContent = String(snap.score);
 
     const pulseStatus = this.el('pulse-status');
@@ -517,11 +525,11 @@ export class UIController {
       pulseStatus.textContent = 'ADIM';
       pulseStatus.classList.remove('is-anomaly');
     } else {
-      pulseStatus.textContent = snap.encounter?.anomalyId === 'hasshaku' && snap.doorOpen > 0.5 ? 'SESSİZ!' : 'NORMAL';
-      pulseStatus.classList.toggle('is-anomaly', snap.encounter?.anomalyId === 'hasshaku' && snap.doorOpen > 0.5);
+      const isSilentMonster = snap.encounter?.anomalyId === 'hasshaku' && snap.doorOpen > 0.5;
+      pulseStatus.textContent = isSilentMonster ? 'SESSİZ!' : 'NORMAL';
+      pulseStatus.classList.toggle('is-anomaly', isSilentMonster);
     }
 
-    // Screen visibility
     const showMenu = snap.phase === 'menu';
     const showPause = snap.phase === 'paused';
     const showResult = snap.phase === 'gameover' || snap.phase === 'shift_complete';
@@ -535,20 +543,23 @@ export class UIController {
     }
 
     if (showResult && prev?.phase !== snap.phase) {
-      this.el('result-badge').textContent = snap.phase === 'shift_complete' ? 'TAHLİYE TAMAMLANDI' : 'BAĞLANTI KOPTU';
-      this.el('result-title').textContent = snap.phase === 'shift_complete' ? snap.endingTitle : 'Asansör Ele Geçirildi';
-      this.el('result-summary').textContent = snap.phase === 'shift_complete' ? snap.endingSummary : snap.deathReason;
+      this.el('result-badge').textContent =
+        snap.phase === 'shift_complete' ? `TAHLİYE • ${snap.difficultyLabel.toUpperCase()}` : 'BAĞLANTI KOPTU';
+      this.el('result-title').textContent =
+        snap.phase === 'shift_complete' ? snap.endingTitle : 'Asansör Ele Geçirildi';
+      this.el('result-summary').textContent =
+        snap.phase === 'shift_complete' ? snap.endingSummary : snap.deathReason;
       this.el('result-rescued').textContent = String(snap.rescuedCount);
       this.el('result-caught').textContent = String(snap.anomaliesCaught);
       this.el('result-score').textContent = String(snap.score);
     }
 
-    // Stage badges
     const phaseTextMap: Record<EngineSnapshot['phase'], string> = {
       menu: 'HAZIR',
       descending: 'İNİLİYOR...',
       opening: 'KAPI AÇILIYOR',
-      inspecting: 'İNCELE',
+      inspecting: 'YAKLAŞIYOR',
+      boarded_wait: 'BİNDİ ✓',
       pursuit_window: 'KİLİTLE!',
       closing: 'KAPANIYOR',
       jumpscare: 'TEHLİKE!',
@@ -558,7 +569,10 @@ export class UIController {
     };
     const phaseBadge = this.el('stage-phase-badge');
     phaseBadge.textContent = phaseTextMap[snap.phase];
-    phaseBadge.classList.toggle('stage-badge--alert', snap.phase === 'pursuit_window' || snap.phase === 'jumpscare');
+    phaseBadge.classList.toggle(
+      'stage-badge--alert',
+      snap.phase === 'pursuit_window' || snap.phase === 'jumpscare'
+    );
 
     this.el('stage-uv-badge').classList.toggle('is-hidden', !snap.uvOn);
     this.el('stage-cctv-badge').classList.toggle('is-hidden', !snap.cctvOn);
@@ -568,7 +582,6 @@ export class UIController {
     this.el('btn-tool-cctv').setAttribute('aria-pressed', String(snap.cctvOn));
     this.el('btn-tool-id').classList.toggle('has-badge', Boolean(snap.encounter?.passenger && snap.phase === 'inspecting'));
 
-    // Pursuit urgent bar
     const urgentBar = this.el('urgent-bar');
     const isPursuitWindow = snap.phase === 'pursuit_window';
     urgentBar.classList.toggle('is-hidden', !isPursuitWindow);
@@ -576,7 +589,6 @@ export class UIController {
       this.el('urgent-bar-fill').style.transform = `scaleX(${snap.pursuitTimerRatio})`;
     }
 
-    // Toast notification
     const toastEl = this.el('stage-toast');
     if (snap.toast) {
       toastEl.textContent = snap.toast.text;
@@ -586,32 +598,40 @@ export class UIController {
       toastEl.classList.add('is-hidden');
     }
 
-    // Whisper caption
     const whisperBanner = this.el('whisper-banner');
-    const showWhisper = snap.doorOpen > 0.65 && Boolean(snap.encounter?.passenger?.whisper) && snap.phase === 'inspecting';
+    const showWhisper =
+      snap.doorOpen > 0.65 &&
+      !snap.humanBoardedThisFloor &&
+      Boolean(snap.encounter?.passenger?.whisper) &&
+      snap.phase === 'inspecting';
     whisperBanner.classList.toggle('is-hidden', !showWhisper);
     if (showWhisper && snap.encounter?.passenger) {
       this.el('whisper-speaker').textContent = `${snap.encounter.passenger.name} • ${snap.encounter.passenger.room}`;
       this.el('whisper-text').textContent = `“${snap.encounter.passenger.whisper}”`;
     }
 
-    // Decision buttons enabled/disabled states
-    const btnAdmit = this.el<HTMLButtonElement>('btn-admit');
-    const btnReject = this.el<HTMLButtonElement>('btn-reject');
+    // Single primary Close Door button
     const btnSeal = this.el<HTMLButtonElement>('btn-seal');
+    const btnSealLabel = this.el('btn-seal-label');
+    const btnSealSub = this.el('btn-seal-sub');
 
-    const canStandardDecide = snap.phase === 'inspecting';
-    const canEmergencySeal =
-      snap.phase === 'inspecting' ||
+    btnSeal.disabled = !snap.canCloseDoor;
+    const isUrgent =
       snap.phase === 'pursuit_window' ||
-      (snap.phase === 'opening' && Boolean(snap.encounter?.isAmbush));
+      Boolean(snap.encounter?.isAmbush && snap.phase === 'inspecting');
+    btnSeal.classList.toggle('is-urgent', isUrgent);
 
-    btnAdmit.disabled = !canStandardDecide;
-    btnReject.disabled = !canStandardDecide;
-    btnSeal.disabled = !canEmergencySeal;
-    btnSeal.classList.toggle('is-urgent', snap.phase === 'pursuit_window' || Boolean(snap.encounter?.isAmbush && snap.phase === 'inspecting'));
+    if (snap.phase === 'pursuit_window') {
+      btnSealLabel.textContent = 'HEMEN KAPIYI KAPAT! >|<';
+      btnSealSub.textContent = 'TAKİPÇİ GELİYOR';
+    } else if (snap.phase === 'boarded_wait') {
+      btnSealLabel.textContent = 'Kapıyı Kapat & İlerle >|<';
+      btnSealSub.textContent = 'YOLCU GÜVENLE BİNDİ';
+    } else {
+      btnSealLabel.textContent = 'Kapıyı Kapat >|<';
+      btnSealSub.textContent = 'YOLCULAR BİNER • ANOMALİDE HEMEN KAPAT';
+    }
 
-    // Refresh open ID sheet if encounter changed
     if (
       prev?.encounter !== snap.encounter &&
       !this.el('sheet-id-backdrop').classList.contains('is-hidden')
