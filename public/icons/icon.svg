@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#141820"/>
+      <stop offset="100%" stop-color="#07080b"/>
+    </linearGradient>
+    <linearGradient id="doorL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1f252e"/>
+      <stop offset="85%" stop-color="#2c3440"/>
+      <stop offset="100%" stop-color="#151920"/>
+    </linearGradient>
+    <linearGradient id="doorR" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#151920"/>
+      <stop offset="15%" stop-color="#2c3440"/>
+      <stop offset="100%" stop-color="#1c212a"/>
+    </linearGradient>
+    <radialGradient id="gapGlow" cx="50%" cy="55%" r="45%">
+      <stop offset="0%" stop-color="#dc2626" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#7f1d1d" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#090a0d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e0b653"/>
+      <stop offset="100%" stop-color="#9e7424"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <!-- Outer brushed frame -->
+  <rect x="78" y="128" width="356" height="334" rx="12" fill="#0d1015" stroke="url(#brass)" stroke-width="6"/>
+  <!-- LED floor transom -->
+  <rect x="166" y="54" width="180" height="54" rx="8" fill="#090a0d" stroke="#3c4452" stroke-width="4"/>
+  <text x="256" y="93" text-anchor="middle" font-family="monospace" font-weight="700" font-size="36" fill="#ef4444" letter-spacing="4">50F</text>
+  <!-- Dark hallway gap -->
+  <rect x="228" y="140" width="56" height="310" fill="#050608"/>
+  <rect x="180" y="140" width="152" height="310" fill="url(#gapGlow)"/>
+  <!-- Silhouette peeking eyes in the gap -->
+  <circle cx="247" cy="260" r="4" fill="#fca5a5"/>
+  <circle cx="265" cy="260" r="4" fill="#fca5a5"/>
+  <!-- Sliding doors -->
+  <rect x="92" y="140" width="142" height="310" fill="url(#doorL)"/>
+  <rect x="278" y="140" width="142" height="310" fill="url(#doorR)"/>
+  <!-- Wired door windows -->
+  <rect x="148" y="190" width="56" height="106" rx="4" fill="#0f151b" stroke="#4a5464" stroke-width="4"/>
+  <rect x="308" y="190" width="56" height="106" rx="4" fill="#0f151b" stroke="#4a5464" stroke-width="4"/>
+  <path d="M148 220 L204 220 M148 250 L204 250 M176 190 L176 296" stroke="#334155" stroke-width="1.5" opacity="0.65"/>
+  <path d="M308 220 L364 220 M308 250 L364 250 M336 190 L336 296" stroke="#334155" stroke-width="1.5" opacity="0.65"/>
+  <!-- Glass crack -->
+  <path d="M170 218 L184 242 L176 266 M184 242 L196 254" stroke="#cbd5e1" stroke-width="2" fill="none" opacity="0.8"/>
+  <!-- Brass door trim -->
+  <rect x="232" y="140" width="4" height="310" fill="#c89b3c" opacity="0.85"/>
+  <rect x="276" y="140" width="4" height="310" fill="#c89b3c" opacity="0.85"/>
+  <!-- Floor threshold -->
+  <rect x="78" y="450" width="356" height="14" rx="3" fill="#475569"/>
+</svg>
