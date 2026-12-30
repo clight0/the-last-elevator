@@ -27,86 +27,6 @@ interface MistLayer {
   phase: number;
 }
 
-const VOLUMETRIC_CONE_VERT = /* glsl */ `
-  varying vec2 vUv;
-  varying vec3 vNormalView;
-  varying vec3 vViewDir;
-  void main() {
-    vUv = uv;
-    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-    vNormalView = normalize(normalMatrix * normal);
-    vViewDir = normalize(-mvPos.xyz);
-    gl_Position = projectionMatrix * mvPos;
-  }
-`;
-
-const VOLUMETRIC_CONE_FRAG = /* glsl */ `
-  uniform vec3 uColor;
-  uniform float uOpacity;
-  varying vec2 vUv;
-  varying vec3 vNormalView;
-  varying vec3 vViewDir;
-  void main() {
-    float vertical = pow(clamp(vUv.y, 0.0, 1.0), 1.45);
-    float topSoft = smoothstep(1.0, 0.86, vUv.y);
-    float fresnel = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 1.75);
-    float alpha = vertical * topSoft * fresnel * uOpacity;
-    gl_FragColor = vec4(uColor, alpha);
-  }
-`;
-
-const DUST_VERT = /* glsl */ `
-  attribute float aSeed;
-  attribute float aSize;
-  uniform float uTime;
-  uniform float uPixelRatio;
-  uniform float uCabinLight;
-  uniform float uCorridorLight;
-  uniform float uMidLight;
-  varying float vBright;
-  varying float vTwinkle;
-
-  void main() {
-    vec3 p = position;
-    float t = uTime * 0.28 + aSeed * 19.3;
-    p.x += sin(t * 0.72 + aSeed * 6.2831) * 0.14;
-    p.y += sin(t * 0.43 + aSeed * 12.1) * 0.16;
-    p.z += cos(t * 0.35 + aSeed * 9.4) * 0.11;
-
-    // Gentle vertical wrap inside ceiling/floor height
-    p.y = mod(p.y + uTime * 0.018 * (0.4 + fract(aSeed * 7.3)), 2.38) + 0.14;
-
-    float dCabin = distance(p, vec3(0.0, 2.25, 1.25));
-    float dSpot1 = distance(p, vec3(0.02, 1.95, -3.4));
-    float dSpot2 = distance(p, vec3(0.02, 1.95, -8.8));
-
-    float lightHit =
-      exp(-dCabin * dCabin * 0.45) * uCabinLight * 0.95 +
-      exp(-dSpot1 * dSpot1 * 0.28) * uCorridorLight * 1.15 +
-      exp(-dSpot2 * dSpot2 * 0.24) * uMidLight * 0.75;
-
-    vBright = clamp(0.08 + lightHit, 0.05, 1.25);
-    vTwinkle = 0.65 + 0.35 * sin(uTime * 1.9 + aSeed * 43.0);
-
-    vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
-    gl_PointSize = clamp((aSize * 11.5 * uPixelRatio) / max(-mvPos.z, 0.65), 1.2, 4.6);
-    gl_Position = projectionMatrix * mvPos;
-  }
-`;
-
-const DUST_FRAG = /* glsl */ `
-  uniform vec3 uColor;
-  varying float vBright;
-  varying float vTwinkle;
-  void main() {
-    float d = length(gl_PointCoord - vec2(0.5));
-    float falloff = smoothstep(0.5, 0.06, d);
-    float alpha = falloff * falloff * 0.44 * vBright * vTwinkle;
-    if (alpha < 0.01) discard;
-    gl_FragColor = vec4(uColor * (0.75 + vBright * 0.35), alpha);
-  }
-`;
-
 function computeOrganicFlicker(t: number, seed: number, stress: number): number {
   const breathe = 0.96 + 0.04 * Math.sin(t * 1.35 + seed * 3.7);
   const ballast = 0.985 + 0.015 * Math.sin(t * 53.0 + seed * 11.3) * Math.sin(t * 17.0 + seed * 5.1);
@@ -124,10 +44,10 @@ function computeOrganicFlicker(t: number, seed: number, stress: number): number 
 }
 
 /**
- * Real-time Three.js 3D First-Person Elevator & Corridor Horror Renderer (v1.5.0).
+ * Real-time Three.js 3D First-Person Elevator & Corridor Horror Renderer (v1.5.1).
  * - Deepened moody lighting with shadow-mapped cabin & corridor SpotLights + realistic cast shadows
- * - Quarter-res separable Gaussian bloom + additive light halos + soft volumetric beams
- * - Atmospheric exponential fog, drifting mist planes, and 200 GPU-lit floating dust particles
+ * - Quarter-res separable Gaussian bloom + cabin/panel radial glow halos
+ * - Atmospheric exponential fog and drifting mist planes
  * - Continuous organic fluorescent/tungsten flicker + live ajar-door main menu showcase
  */
 export class ElevatorRenderer {
@@ -164,18 +84,11 @@ export class ElevatorRenderer {
   private breachFaceLight: THREE.PointLight;
   private debrisFlashLight: THREE.PointLight;
 
-  // Radial light halos, volumetric cones, mist planes & floating dust particles
+  // Cabin/panel radial light halos & drifting mist planes
   private cabinHalo: THREE.Sprite;
-  private corridorHalo: THREE.Sprite;
-  private midHalo: THREE.Sprite;
-  private backHalo: THREE.Sprite;
   private panelBtnHalo: THREE.Sprite;
   private panelLedHalo: THREE.Sprite;
-  private corridorConeMat: THREE.ShaderMaterial;
-  private midConeMat: THREE.ShaderMaterial;
   private mistLayers: MistLayer[] = [];
-  private dustPoints: THREE.Points;
-  private dustMaterial: THREE.ShaderMaterial;
 
   private shaftGroup: THREE.Group;
   private shaftLedgeMesh: THREE.Mesh;
@@ -341,31 +254,6 @@ export class ElevatorRenderer {
     this.corridorBackLight = new THREE.PointLight('#e89530', 1.65, 8.8, 1.35);
     this.corridorBackLight.position.set(0, 2.15, -13.5);
 
-    this.corridorConeMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uColor: { value: new THREE.Color('#b6dcd2') },
-        uOpacity: { value: 0.14 }
-      },
-      vertexShader: VOLUMETRIC_CONE_VERT,
-      fragmentShader: VOLUMETRIC_CONE_FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide
-    });
-    this.midConeMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uColor: { value: new THREE.Color('#8ab0a8') },
-        uOpacity: { value: 0.095 }
-      },
-      vertexShader: VOLUMETRIC_CONE_VERT,
-      fragmentShader: VOLUMETRIC_CONE_FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide
-    });
-
     const makeHalo = (color: string, opacity: number, sx: number, sy: number, x: number, y: number, z: number): THREE.Sprite => {
       const mat = new THREE.SpriteMaterial({
         map: this.tex.lightHaloMap,
@@ -390,22 +278,10 @@ export class ElevatorRenderer {
     this.panelLedHalo = makeHalo('#ef4444', 0.34, 0.30, 0.20, 0.66, 1.81, 0.236);
     this.scene.add(this.panelLedHalo);
 
-    // Corridor light halos (attached to corridorGroup so they hide in shaft/lobby)
-    this.corridorHalo = makeHalo('#cbeee4', 0.58, 2.15, 1.25, 0.02, 2.52, -3.4);
-    this.midHalo = makeHalo('#9dc2ba', 0.42, 1.85, 1.1, 0.02, 2.50, -8.8);
-    this.backHalo = makeHalo('#f5a642', 0.62, 1.15, 1.15, 0, 2.25, -13.6);
-    this.corridorGroup.add(this.corridorHalo, this.midHalo, this.backHalo);
-
     const cor = this.buildCorridor();
     this.leftAptDoorPivot = cor.leftDoorPivot;
     this.rightAptDoorPivot = cor.rightDoorPivot;
     this.scene.add(this.corridorGroup);
-
-    // Build 200 ultra-fine floating dust motes illuminated by cabin & corridor lights
-    const dust = this.buildDustParticles();
-    this.dustPoints = dust.points;
-    this.dustMaterial = dust.material;
-    this.scene.add(this.dustPoints);
 
     // Build Scrolling Concrete Elevator Shaft (visible through transparent glass doors during descent)
     const shaft = this.buildShaft();
@@ -428,54 +304,6 @@ export class ElevatorRenderer {
     this.scene.add(this.actorsGroup);
 
     this.resize();
-  }
-
-  private buildDustParticles(): { points: THREE.Points; material: THREE.ShaderMaterial } {
-    const count = 200;
-    const positions = new Float32Array(count * 3);
-    const seeds = new Float32Array(count);
-    const sizes = new Float32Array(count);
-
-    for (let i = 0; i < count; i++) {
-      const inCabin = i < 72;
-      if (inCabin) {
-        positions[i * 3] = (Math.random() - 0.5) * 1.85;
-        positions[i * 3 + 1] = 0.25 + Math.random() * 2.25;
-        positions[i * 3 + 2] = 0.15 + Math.random() * 2.2;
-      } else {
-        positions[i * 3] = (Math.random() - 0.5) * 1.95;
-        positions[i * 3 + 1] = 0.2 + Math.random() * 2.3;
-        positions[i * 3 + 2] = -10.5 + Math.random() * 10.3;
-      }
-      seeds[i] = Math.random();
-      sizes[i] = 0.55 + Math.random() * 1.15;
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
-    geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
-
-    const material = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
-        uCabinLight: { value: 1 },
-        uCorridorLight: { value: 1 },
-        uMidLight: { value: 1 },
-        uColor: { value: new THREE.Color('#dde5df') }
-      },
-      vertexShader: DUST_VERT,
-      fragmentShader: DUST_FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending
-    });
-
-    const points = new THREE.Points(geo, material);
-    points.frustumCulled = false;
-    points.renderOrder = 8;
-    return { points, material };
   }
 
   private buildCabin(): {
@@ -880,34 +708,18 @@ export class ElevatorRenderer {
     tray.receiveShadow = true;
     g.add(tray);
 
-    // Overhead shadow-casting fluorescent SpotLight fixture + volumetric cone
+    // Overhead shadow-casting fluorescent SpotLight fixture
     const lampBox = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.06, 0.18), this.corridorLampTube);
     lampBox.position.set(0.02, h - 0.04, -3.4);
     g.add(lampBox);
     g.add(this.corridorSpotLight);
     g.add(this.corridorSpotLight.target);
 
-    const cone1 = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.32, 1.48, 2.58, 20, 1, true),
-      this.corridorConeMat
-    );
-    cone1.position.set(0.02, h * 0.5 - 0.02, -3.55);
-    cone1.renderOrder = 4;
-    g.add(cone1);
-
-    // Dimmer distant ceiling tube + softer volumetric cone
+    // Dimmer distant ceiling tube
     const midLampBox = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.05, 0.16), this.corridorMidTube);
     midLampBox.position.set(0.02, h - 0.04, -8.8);
     g.add(midLampBox);
     g.add(this.corridorMidLight);
-
-    const cone2 = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28, 1.38, 2.56, 18, 1, true),
-      this.midConeMat
-    );
-    cone2.position.set(0.02, h * 0.5 - 0.02, -8.8);
-    cone2.renderOrder = 4;
-    g.add(cone2);
 
     // Tiny distant warm corridor bulb
     const bulb = new THREE.Mesh(
@@ -1093,7 +905,6 @@ export class ElevatorRenderer {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.postPass.setSize(w * dpr, h * dpr);
-    this.dustMaterial.uniforms.uPixelRatio.value = dpr;
     this.camera.aspect = aspect;
 
     const targetHalfW = 1.04;
@@ -1265,10 +1076,8 @@ export class ElevatorRenderer {
     this.lobbyGroup.visible = isLobby;
     this.shaftGroup.visible = isDescending;
     this.corridorGroup.visible = !isLobby && !isDescending;
-    this.dustPoints.visible = !isLobby;
 
     let corridorLightLevel = 0;
-    let midLightLevel = 0;
     let jumpscareFlash = 0;
 
     if (isLobby) {
@@ -1328,21 +1137,16 @@ export class ElevatorRenderer {
       const backFlicker = computeOrganicFlicker(this.animTime, 14.8, stress * 0.5);
 
       corridorLightLevel = snap.blackoutActive ? 0.0 : l * spotFlicker;
-      midLightLevel = snap.blackoutActive ? 0.0 : (0.85 + 0.15 * l) * midFlicker;
+      const midLightLevel = snap.blackoutActive ? 0.0 : (0.85 + 0.15 * l) * midFlicker;
 
       this.corridorSpotLight.intensity = 16.5 * corridorLightLevel;
       this.corridorLampTube.emissiveIntensity = 1.95 * corridorLightLevel;
-      (this.corridorHalo.material as THREE.SpriteMaterial).opacity = 0.58 * corridorLightLevel;
-      this.corridorConeMat.uniforms.uOpacity.value = 0.14 * corridorLightLevel;
 
       this.corridorMidLight.intensity = 2.6 * midLightLevel;
       this.corridorMidTube.emissiveIntensity = 1.15 * midLightLevel;
-      (this.midHalo.material as THREE.SpriteMaterial).opacity = 0.42 * midLightLevel;
-      this.midConeMat.uniforms.uOpacity.value = 0.095 * midLightLevel;
 
       const backMul = snap.blackoutActive ? 0.24 * backFlicker : backFlicker;
       this.corridorBackLight.intensity = 1.65 * backMul;
-      (this.backHalo.material as THREE.SpriteMaterial).opacity = 0.62 * backMul;
       this.corridorBackBulbMat.color.setHex(0xfbbf24).multiplyScalar(0.65 + 0.55 * backMul);
 
       // Gently drift translucent atmospheric mist planes across hallway depth
@@ -1446,12 +1250,6 @@ export class ElevatorRenderer {
         this.breachMonsterRendered = null;
       }
     }
-
-    // Update GPU-lit floating dust particles every frame
-    this.dustMaterial.uniforms.uTime.value = this.animTime;
-    this.dustMaterial.uniforms.uCabinLight.value = cabinMul;
-    this.dustMaterial.uniforms.uCorridorLight.value = corridorLightLevel;
-    this.dustMaterial.uniforms.uMidLight.value = midLightLevel;
 
     // 7. Quarter-res Gaussian bloom + ACES + cold grade + vignette + grain + jumpscare flash
     this.postPass.render(this.renderer, this.scene, this.camera, {

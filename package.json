@@ -1,6 +1,6 @@
 {
   "name": "the-last-elevator",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "private": true,
   "description": "The Last Elevator - Mobil öncelikli (9:16) korku asansör hayatta kalma oyunu (PWA + Capacitor Android)",
   "type": "module",
