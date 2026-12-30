@@ -1,10 +1,20 @@
+export type HallwayTheme = 'concrete' | 'apartment' | 'red_carpet';
+
+export type SpawnMode =
+  | 'walk'
+  | 'ceiling_drop'
+  | 'right_door'
+  | 'left_door'
+  | 'blackout_spawn'
+  | 'floor_uncurl';
+
 export type HumanLookId =
   | 'suit_man'
+  | 'beige_suit_woman'
   | 'trench_woman'
-  | 'office_lady'
   | 'hoodie_youth'
   | 'raincoat'
-  | 'elder_coat'
+  | 'elder_grandma'
   | 'worker_jacket'
   | 'student'
   | 'scrubs_nurse'
@@ -30,22 +40,32 @@ export type MonsterType =
   | 'runner'
   | 'crawler';
 
-export type EntryOrigin = 'far' | 'left_door' | 'right_door';
-
 export type ScenarioKind =
   | 'solo_human'
   | 'pair_humans'
-  | 'hidden_human'
+  | 'trio_humans'
   | 'chase'
+  | 'group_chase'
+  | 'human_then_mimic'
+  | 'fake_chase_decoy'
+  | 'hidden_left_door'
   | 'mimic'
+  | 'ceiling_ambush'
+  | 'door_ambush'
+  | 'blackout_ambush'
+  | 'shadow_ambush'
   | 'monster'
-  | 'ambush'
   | 'empty';
+
+export interface BlackoutPulse {
+  triggerMs: number;
+  durationMs: number;
+}
 
 export interface HumanLookDef {
   id: HumanLookId;
   coatColor: string;
-  shadeColor: string;
+  pantsColor: string;
   accentColor: string;
   hairColor: string;
   skinColor: string;
@@ -54,6 +74,8 @@ export interface HumanLookDef {
   hasScarf: boolean;
   hasHood: boolean;
   heightScale: number;
+  shoulderScale: number;
+  hairStyle: 'short' | 'bob' | 'long' | 'bun';
   baseWalkMs: number;
 }
 
@@ -64,7 +86,7 @@ export interface MonsterDef {
   baseDurationMs: number;
   doorBreachThreshold: number;
   silentSteps: boolean;
-  entryOrigin: EntryOrigin;
+  defaultSpawn: SpawnMode;
 }
 
 export interface CorridorActor {
@@ -72,16 +94,22 @@ export interface CorridorActor {
   role: 'human' | 'monster';
   humanLook: HumanLookId;
   monsterType: MonsterType | null;
+  spawnMode: SpawnMode;
   spawnDelayMs: number;
   durationMs: number;
-  entryOrigin: EntryOrigin;
-  transformAt: number;
-  doorBreachThreshold: number;
+  laneX: number; // Lateral corridor offset in meters (-0.38 .. +0.38)
+  startProgress: number; // 0 normally; 0.36 for blackout_spawn mid-hall materialization
+  teleportJumpOnSecondBlackout: number; // e.g. +0.26 jump closer in pitch dark
+  transformAt: number; // 0..1 (mimic morph threshold)
+  doorBreachThreshold: number; // 0.52 for boilerman, 0.32 for standard
   silentSteps: boolean;
 }
 
 export interface FloorStop {
   floor: number;
+  theme: HallwayTheme;
+  fastDoorOpen: boolean;
+  blackouts: BlackoutPulse[];
   scenario: ScenarioKind;
   actors: CorridorActor[];
 }
@@ -89,143 +117,163 @@ export interface FloorStop {
 export const HUMAN_LOOKS: Record<HumanLookId, HumanLookDef> = {
   suit_man: {
     id: 'suit_man',
-    coatColor: '#373b42',
-    shadeColor: '#1f2227',
+    coatColor: '#2c3037',
+    pantsColor: '#1d2025',
     accentColor: '#9ca3af',
-    hairColor: '#18181b',
-    skinColor: '#b5a293',
-    hasSkirt: false,
-    hasBriefcase: true,
-    hasScarf: false,
-    hasHood: false,
-    heightScale: 1.04,
-    baseWalkMs: 3900
-  },
-  trench_woman: {
-    id: 'trench_woman',
-    coatColor: '#6d6052',
-    shadeColor: '#453b31',
-    accentColor: '#2c2722',
-    hairColor: '#1b1715',
-    skinColor: '#bba89a',
-    hasSkirt: true,
-    hasBriefcase: false,
-    hasScarf: false,
-    hasHood: false,
-    heightScale: 0.98,
-    baseWalkMs: 4200
-  },
-  office_lady: {
-    id: 'office_lady',
-    coatColor: '#5c544e',
-    shadeColor: '#37312d',
-    accentColor: '#d1cbc3',
-    hairColor: '#1b1a19',
-    skinColor: '#b3a396',
-    hasSkirt: true,
-    hasBriefcase: true,
-    hasScarf: false,
-    hasHood: false,
-    heightScale: 0.96,
-    baseWalkMs: 4000
-  },
-  hoodie_youth: {
-    id: 'hoodie_youth',
-    coatColor: '#3d4652',
-    shadeColor: '#232931',
-    accentColor: '#64748b',
-    hairColor: '#1c1917',
-    skinColor: '#bfa997',
-    hasSkirt: false,
-    hasBriefcase: false,
-    hasScarf: false,
-    hasHood: true,
-    heightScale: 0.95,
-    baseWalkMs: 3600
-  },
-  raincoat: {
-    id: 'raincoat',
-    coatColor: '#6d6846',
-    shadeColor: '#423e28',
-    accentColor: '#1f2937',
-    hairColor: '#1e1b18',
-    skinColor: '#b5a292',
-    hasSkirt: false,
-    hasBriefcase: false,
-    hasScarf: false,
-    hasHood: true,
-    heightScale: 1.0,
-    baseWalkMs: 4500
-  },
-  elder_coat: {
-    id: 'elder_coat',
-    coatColor: '#4a433d',
-    shadeColor: '#2c2724',
-    accentColor: '#8d847c',
-    hairColor: '#8c8a87',
-    skinColor: '#b19e8f',
-    hasSkirt: false,
-    hasBriefcase: false,
-    hasScarf: true,
-    hasHood: false,
-    heightScale: 0.92,
-    baseWalkMs: 5200
-  },
-  worker_jacket: {
-    id: 'worker_jacket',
-    coatColor: '#3a4957',
-    shadeColor: '#222b33',
-    accentColor: '#b59247',
-    hairColor: '#1a1715',
-    skinColor: '#ad9684',
+    hairColor: '#161618',
+    skinColor: '#cbb6a5',
     hasSkirt: false,
     hasBriefcase: true,
     hasScarf: false,
     hasHood: false,
     heightScale: 1.03,
-    baseWalkMs: 3800
+    shoulderScale: 1.06,
+    hairStyle: 'short',
+    baseWalkMs: 3900
+  },
+  beige_suit_woman: {
+    id: 'beige_suit_woman',
+    coatColor: '#75685a',
+    pantsColor: '#695d50',
+    accentColor: '#2c2724',
+    hairColor: '#262422',
+    skinColor: '#cab5a5',
+    hasSkirt: true,
+    hasBriefcase: false,
+    hasScarf: false,
+    hasHood: false,
+    heightScale: 0.97,
+    shoulderScale: 0.94,
+    hairStyle: 'bob',
+    baseWalkMs: 4100
+  },
+  trench_woman: {
+    id: 'trench_woman',
+    coatColor: '#5c5247',
+    pantsColor: '#2b2825',
+    accentColor: '#26221f',
+    hairColor: '#1c1816',
+    skinColor: '#ccb7a6',
+    hasSkirt: true,
+    hasBriefcase: true,
+    hasScarf: false,
+    hasHood: false,
+    heightScale: 0.98,
+    shoulderScale: 0.92,
+    hairStyle: 'long',
+    baseWalkMs: 4200
+  },
+  hoodie_youth: {
+    id: 'hoodie_youth',
+    coatColor: '#37414d',
+    pantsColor: '#22262b',
+    accentColor: '#64748b',
+    hairColor: '#191716',
+    skinColor: '#cfb9a8',
+    hasSkirt: false,
+    hasBriefcase: false,
+    hasScarf: false,
+    hasHood: true,
+    heightScale: 0.95,
+    shoulderScale: 0.96,
+    hairStyle: 'short',
+    baseWalkMs: 3500
+  },
+  raincoat: {
+    id: 'raincoat',
+    coatColor: '#605c3d',
+    pantsColor: '#24231d',
+    accentColor: '#1f2326',
+    hairColor: '#1d1a17',
+    skinColor: '#c9b4a2',
+    hasSkirt: false,
+    hasBriefcase: false,
+    hasScarf: false,
+    hasHood: true,
+    heightScale: 1.0,
+    shoulderScale: 1.02,
+    hairStyle: 'short',
+    baseWalkMs: 4400
+  },
+  elder_grandma: {
+    id: 'elder_grandma',
+    coatColor: '#4c423c',
+    pantsColor: '#312c28',
+    accentColor: '#8d847c',
+    hairColor: '#908d89',
+    skinColor: '#c2ae9d',
+    hasSkirt: true,
+    hasBriefcase: false,
+    hasScarf: true,
+    hasHood: false,
+    heightScale: 0.89,
+    shoulderScale: 0.9,
+    hairStyle: 'bun',
+    baseWalkMs: 5300
+  },
+  worker_jacket: {
+    id: 'worker_jacket',
+    coatColor: '#34424e',
+    pantsColor: '#1f262c',
+    accentColor: '#ad8942',
+    hairColor: '#191614',
+    skinColor: '#bfa794',
+    hasSkirt: false,
+    hasBriefcase: true,
+    hasScarf: false,
+    hasHood: false,
+    heightScale: 1.04,
+    shoulderScale: 1.08,
+    hairStyle: 'short',
+    baseWalkMs: 3750
   },
   student: {
     id: 'student',
-    coatColor: '#2d333d',
-    shadeColor: '#191d24',
-    accentColor: '#9f1239',
-    hairColor: '#171513',
-    skinColor: '#bfa998',
+    coatColor: '#2a303a',
+    pantsColor: '#20242b',
+    accentColor: '#8e1b33',
+    hairColor: '#161413',
+    skinColor: '#d0bbab',
     hasSkirt: true,
     hasBriefcase: false,
     hasScarf: true,
     hasHood: false,
     heightScale: 0.93,
-    baseWalkMs: 3700
+    shoulderScale: 0.9,
+    hairStyle: 'bob',
+    baseWalkMs: 3650
   },
   scrubs_nurse: {
     id: 'scrubs_nurse',
-    coatColor: '#4e676a',
-    shadeColor: '#304042',
+    coatColor: '#496164',
+    pantsColor: '#3c5154',
     accentColor: '#cbd5e1',
-    hairColor: '#231c18',
-    skinColor: '#b8a496',
+    hairColor: '#221b18',
+    skinColor: '#cbb6a6',
     hasSkirt: false,
     hasBriefcase: false,
     hasScarf: false,
     hasHood: false,
     heightScale: 0.97,
-    baseWalkMs: 3900
+    shoulderScale: 0.93,
+    hairStyle: 'bun',
+    baseWalkMs: 3850
   },
   winter_scarf: {
     id: 'winter_scarf',
-    coatColor: '#4e3f42',
-    shadeColor: '#2f2427',
+    coatColor: '#483a3d',
+    pantsColor: '#211d1f',
     accentColor: '#9e8f7e',
-    hairColor: '#1f1916',
-    skinColor: '#b6a192',
+    hairColor: '#1d1815',
+    skinColor: '#c9b3a3',
     hasSkirt: false,
     hasBriefcase: false,
     hasScarf: true,
     hasHood: false,
     heightScale: 1.0,
-    baseWalkMs: 4400
+    shoulderScale: 1.02,
+    hairStyle: 'short',
+    baseWalkMs: 4300
   }
 };
 
@@ -240,7 +288,7 @@ export const MONSTERS: Record<MonsterType, MonsterDef> = {
     baseDurationMs: 4100,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'walk'
   },
   brain_mimic: {
     type: 'brain_mimic',
@@ -249,7 +297,7 @@ export const MONSTERS: Record<MonsterType, MonsterDef> = {
     baseDurationMs: 4000,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'walk'
   },
   veil_mimic: {
     type: 'veil_mimic',
@@ -258,7 +306,7 @@ export const MONSTERS: Record<MonsterType, MonsterDef> = {
     baseDurationMs: 4050,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'walk'
   },
   broken_neck: {
     type: 'broken_neck',
@@ -267,7 +315,7 @@ export const MONSTERS: Record<MonsterType, MonsterDef> = {
     baseDurationMs: 4000,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'walk'
   },
   sack_head: {
     type: 'sack_head',
@@ -276,26 +324,26 @@ export const MONSTERS: Record<MonsterType, MonsterDef> = {
     baseDurationMs: 4150,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'walk'
   },
   // 11 Overt Monsters & Ambushers
   back_bent: {
     type: 'back_bent',
     label: 'Ters Bel',
     isMimic: false,
-    baseDurationMs: 3600,
+    baseDurationMs: 3200,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'floor_uncurl'
   },
   red_woman: {
     type: 'red_woman',
     label: 'Kırmızılı Kadın',
     isMimic: false,
-    baseDurationMs: 3900,
+    baseDurationMs: 3750,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'blackout_spawn'
   },
   three_faces: {
     type: 'three_faces',
@@ -304,79 +352,79 @@ export const MONSTERS: Record<MonsterType, MonsterDef> = {
     baseDurationMs: 1650,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'right_door'
+    defaultSpawn: 'right_door'
   },
   anomaly: {
     type: 'anomaly',
     label: 'Uzun Parmaklı',
     isMimic: false,
-    baseDurationMs: 4000,
+    baseDurationMs: 3850,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'blackout_spawn'
   },
   boilerman: {
     type: 'boilerman',
     label: 'Kazancı',
     isMimic: false,
-    baseDurationMs: 1950,
+    baseDurationMs: 1750,
     doorBreachThreshold: 0.52,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'ceiling_drop'
   },
   moth_host: {
     type: 'moth_host',
     label: 'Güve Konakçı',
     isMimic: false,
-    baseDurationMs: 3700,
+    baseDurationMs: 3600,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'walk'
   },
   hasshaku: {
     type: 'hasshaku',
     label: 'Uzun Kadın (Hasshaku)',
     isMimic: false,
-    baseDurationMs: 4200,
+    baseDurationMs: 4100,
     doorBreachThreshold: 0.32,
     silentSteps: true,
-    entryOrigin: 'far'
+    defaultSpawn: 'blackout_spawn'
   },
   long_arms: {
     type: 'long_arms',
     label: 'Uzun Kollu',
     isMimic: false,
-    baseDurationMs: 3500,
+    baseDurationMs: 3400,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'walk'
   },
   zombie: {
     type: 'zombie',
     label: 'Yürüyen Ölü',
     isMimic: false,
-    baseDurationMs: 4300,
+    baseDurationMs: 4100,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'walk'
   },
   runner: {
     type: 'runner',
     label: 'Koşucu',
     isMimic: false,
-    baseDurationMs: 2150,
+    baseDurationMs: 2100,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'walk'
   },
   crawler: {
     type: 'crawler',
     label: 'Sürünen',
     isMimic: false,
-    baseDurationMs: 3400,
+    baseDurationMs: 3100,
     doorBreachThreshold: 0.32,
     silentSteps: false,
-    entryOrigin: 'far'
+    defaultSpawn: 'floor_uncurl'
   }
 };
 
@@ -400,6 +448,13 @@ export const OVERT_MONSTER_TYPES: MonsterType[] = [
   'zombie',
   'runner',
   'crawler'
+];
+
+export const BLACKOUT_MONSTER_TYPES: MonsterType[] = [
+  'red_woman',
+  'hasshaku',
+  'anomaly',
+  'sack_head'
 ];
 
 export const CHASE_MONSTER_TYPES: MonsterType[] = [

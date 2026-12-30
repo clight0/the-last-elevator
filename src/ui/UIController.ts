@@ -222,6 +222,11 @@ export class UIController {
     const showPause = snap.phase === 'paused';
     const showResult = snap.phase === 'ended';
 
+    const counter = this.el('stage-counter');
+    counter.classList.toggle('is-hidden', showMenu || showResult);
+    this.el('stage-counter-val').textContent = `${snap.rescuedCount} / 15`;
+    counter.classList.toggle('is-flash', snap.counterFlash > 0.15);
+
     this.el('screen-menu').classList.toggle('is-hidden', !showMenu);
     this.el('modal-pause').classList.toggle('is-hidden', !showPause);
     this.el('screen-result').classList.toggle('is-hidden', !showResult);

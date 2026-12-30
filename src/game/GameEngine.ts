@@ -1,4 +1,4 @@
-import type { CorridorActor, FloorStop, MonsterType } from '../data/entities';
+import type { CorridorActor, FloorStop, HallwayTheme, MonsterType } from '../data/entities';
 import type { AudioEngine } from '../systems/AudioEngine';
 import type { Haptics } from '../systems/Haptics';
 import type {
@@ -37,9 +37,13 @@ export type ActorRuntimeState =
 export interface ActiveActorState {
   actor: CorridorActor;
   progress: number; // 0..1
+  dropHeight: number; // 1..0 for ceiling_drop
+  uncurlFactor: number; // 0..1 for floor_uncurl
   state: ActorRuntimeState;
   transformed: boolean;
   spawnSfxPlayed: boolean;
+  landedSfxPlayed: boolean;
+  teleportedOnce: boolean;
   lastStepIdx: number;
 }
 
@@ -47,6 +51,7 @@ export interface EngineSnapshot {
   phase: EnginePhase;
   difficulty: Difficulty;
   difficultyLabel: string;
+  theme: HallwayTheme;
   displayFloor: number;
   floorDisplay: string;
   floorWithF: string;
@@ -54,17 +59,20 @@ export interface EngineSnapshot {
   totalStops: number;
   rescuedCount: number;
   missedFloors: number[];
-  doorOpen: number; // 0 (closed) .. 1 (open)
-  doorCracks: number; // 0..4
+  doorOpen: number;
+  doorCracks: number;
   actors: ActiveActorState[];
-  leftDoorOpen: number; // 0..1 (hidden survivor)
-  rightDoorOpen: number; // 0..1 (three_faces ambush)
-  counterFlash: number; // 0..1
-  windowFaceTimer: number; // >0 shows pale face/hands pressed against shut door
+  leftDoorOpen: number;
+  rightDoorOpen: number;
+  blackoutActive: boolean;
+  lampFlickerLevel: number; // 0..1
+  panelButtonPressed: number; // 0..1
+  counterFlash: number;
+  windowFaceTimer: number;
   shakeIntensity: number;
   breachMonster: MonsterType | null;
-  breachProgress: number; // 0..1
-  lobbyProgress: number; // 0..1
+  breachProgress: number;
+  lobbyProgress: number;
   ending: EndingKind | null;
   endingTitle: string;
   endingSubtitle: string;
@@ -98,6 +106,13 @@ export class GameEngine {
 
   private phaseElapsedMs = 0;
   private openElapsedMs = 0;
+  private blackoutActive = false;
+  private lastBlackoutActive = false;
+  private triggeredBlackoutIndices = new Set<number>();
+  private lampFlickerLevel = 1;
+  private panelButtonPressedTimer = 0;
+  private heartbeatCooldown = 0.8;
+
   private counterFlash = 0;
   private windowFaceTimer = 0;
   private shakeIntensity = 0;
@@ -222,6 +237,7 @@ export class GameEngine {
 
   public returnToMenu(): void {
     this.audio.setHumActive(false);
+    this.audio.setFluorescentBuzz(0);
     this.phase = 'menu';
     this.shakeIntensity = 0;
     this.windowFaceTimer = 0;
@@ -241,6 +257,7 @@ export class GameEngine {
     this.pausedFromPhase = this.phase;
     this.phase = 'paused';
     this.audio.setHumActive(false);
+    this.audio.setFluorescentBuzz(0);
     this.audio.playUiClick();
     this.emit(true);
   }
@@ -263,15 +280,22 @@ export class GameEngine {
 
   /**
    * Authentic single-button rule:
-   * - Ignored while doors are still opening ('opening' phase lock).
-   * - Only works once doors are fully open ('open').
-   * - Never auto-closes: player must press CLOSE even on empty floors or after boarding.
+   * - Clicking while still opening plays a futile dry switch click and presses the 3D button.
+   * - Only engages closing once doors are fully open ('open').
    */
   public closeDoor(): void {
+    this.panelButtonPressedTimer = 0.16;
+    if (this.phase === 'opening') {
+      this.audio.unlock();
+      this.audio.playFutileButtonClick();
+      return;
+    }
     if (this.phase !== 'open') return;
     this.audio.unlock();
+    this.audio.playButtonPress();
     this.phase = 'closing';
     this.phaseElapsedMs = 0;
+    this.audio.setFluorescentBuzz(0);
     this.audio.playDoorClose();
     this.haptics.doorClose();
     this.emit(true);
@@ -279,16 +303,21 @@ export class GameEngine {
 
   private beginDescentToCurrentStop(startFloor: number): void {
     const targetFloor = this.goingToLobby ? 1 : (this.stops[this.currentStopIndex]?.floor ?? 2);
-    this.fromFloor = startFloor;
-    this.displayFloor = startFloor;
-    this.lastDescendFloorShown = startFloor;
+    this.fromFloor = Math.max(startFloor, targetFloor);
+    this.displayFloor = this.fromFloor;
+    this.lastDescendFloorShown = this.fromFloor;
     this.phase = 'descending';
     this.phaseElapsedMs = 0;
     this.openElapsedMs = 0;
     this.doorOpen = 0;
     this.leftDoorOpen = 0;
     this.rightDoorOpen = 0;
+    this.blackoutActive = false;
+    this.lastBlackoutActive = false;
+    this.triggeredBlackoutIndices.clear();
+    this.lampFlickerLevel = 1;
     this.windowFaceTimer = 0;
+    this.heartbeatCooldown = 1.0;
     this.runtimeActors = [];
 
     if (!this.goingToLobby) {
@@ -296,20 +325,20 @@ export class GameEngine {
       if (stop) {
         this.runtimeActors = stop.actors.map((actor) => ({
           actor,
-          progress: 0,
+          progress: actor.startProgress ?? 0,
+          dropHeight: actor.spawnMode === 'ceiling_drop' ? 1 : 0,
+          uncurlFactor: actor.spawnMode === 'floor_uncurl' ? 0 : 1,
           state: 'waiting',
           transformed: false,
           spawnSfxPlayed: false,
+          landedSfxPlayed: actor.spawnMode !== 'ceiling_drop',
+          teleportedOnce: false,
           lastStepIdx: -1
         }));
       }
     }
 
-    // Clamp display if resuming directly at floor
-    if (this.fromFloor < targetFloor) {
-      this.fromFloor = targetFloor;
-    }
-
+    this.audio.setFluorescentBuzz(0);
     this.audio.setHumActive(true);
     this.emit(true);
   }
@@ -318,9 +347,12 @@ export class GameEngine {
     this.phase = 'breach';
     this.phaseElapsedMs = 0;
     this.breachMonster = monsterType;
-    this.shakeIntensity = 20;
+    this.blackoutActive = false;
+    this.lampFlickerLevel = 1;
+    this.shakeIntensity = 22;
     this.endingFloor = this.stops[this.currentStopIndex]?.floor ?? this.displayFloor;
     this.audio.setHumActive(false);
+    this.audio.setFluorescentBuzz(0);
     this.audio.playDreadConfrontation();
     this.haptics.errorOrJumpscare();
     this.storage.clearActiveRun();
@@ -331,6 +363,7 @@ export class GameEngine {
     this.ending = kind;
     this.phase = 'ended';
     this.shakeIntensity = 0;
+    this.audio.setFluorescentBuzz(0);
 
     if (!this.profile.endingsUnlocked.includes(kind)) {
       this.profile.endingsUnlocked.push(kind);
@@ -371,8 +404,61 @@ export class GameEngine {
     });
   }
 
+  private updateLampBlackouts(): void {
+    const stop = this.stops[this.currentStopIndex];
+    if (!stop) return;
+
+    let isBlackout = false;
+    let activePulseIdx = -1;
+    for (let i = 0; i < stop.blackouts.length; i++) {
+      const pulse = stop.blackouts[i];
+      if (this.openElapsedMs >= pulse.triggerMs && this.openElapsedMs <= pulse.triggerMs + pulse.durationMs) {
+        isBlackout = true;
+        activePulseIdx = i;
+        break;
+      }
+    }
+
+    this.blackoutActive = isBlackout;
+    if (this.blackoutActive !== this.lastBlackoutActive) {
+      this.lastBlackoutActive = this.blackoutActive;
+      this.audio.playLampFlicker(this.blackoutActive);
+
+      if (this.blackoutActive && activePulseIdx >= 0 && !this.triggeredBlackoutIndices.has(activePulseIdx)) {
+        this.triggeredBlackoutIndices.add(activePulseIdx);
+        // On 2nd blackout pulse, blackout_spawn monsters terrifyingly teleport closer!
+        if (activePulseIdx >= 1) {
+          for (const item of this.runtimeActors) {
+            if (
+              item.actor.role === 'monster' &&
+              item.actor.teleportJumpOnSecondBlackout > 0 &&
+              item.state === 'approaching' &&
+              !item.teleportedOnce
+            ) {
+              item.teleportedOnce = true;
+              item.progress = Math.min(0.84, item.progress + item.actor.teleportJumpOnSecondBlackout);
+              this.shakeIntensity = Math.max(this.shakeIntensity, 4.5);
+            }
+          }
+        }
+      }
+    }
+
+    if (this.blackoutActive) {
+      this.lampFlickerLevel = 0.04;
+    } else {
+      // Subtle ambient fluorescent hum/sputter
+      const wave = Math.sin(this.openElapsedMs * 0.025) * Math.sin(this.openElapsedMs * 0.008);
+      this.lampFlickerLevel = wave > 0.88 ? 0.58 : 0.94 + Math.sin(this.openElapsedMs * 0.06) * 0.06;
+    }
+    this.audio.setFluorescentBuzz(this.blackoutActive ? 0.1 : this.lampFlickerLevel);
+  }
+
   private updateActors(dtMs: number): void {
     this.openElapsedMs += dtMs;
+    this.updateLampBlackouts();
+
+    let threatVisible = false;
 
     for (const item of this.runtimeActors) {
       const a = item.actor;
@@ -382,12 +468,15 @@ export class GameEngine {
           item.state = 'approaching';
           if (!item.spawnSfxPlayed) {
             item.spawnSfxPlayed = true;
-            if (a.entryOrigin === 'right_door') {
+            if (a.spawnMode === 'right_door') {
               this.audio.playDoorBreachSmash();
               this.haptics.anomalyDetected();
-              this.shakeIntensity = Math.max(this.shakeIntensity, 10);
-            } else if (a.entryOrigin === 'left_door') {
+              this.shakeIntensity = Math.max(this.shakeIntensity, 12);
+            } else if (a.spawnMode === 'left_door') {
               this.audio.playSideDoorCreak();
+            } else if (a.spawnMode === 'ceiling_drop') {
+              this.audio.playCeilingCrash();
+              this.shakeIntensity = Math.max(this.shakeIntensity, 14);
             }
             if (a.monsterType === 'boilerman') {
               this.audio.playChainsawRev();
@@ -400,28 +489,55 @@ export class GameEngine {
 
       if (item.state !== 'approaching') continue;
 
-      if (a.entryOrigin === 'left_door') {
-        this.leftDoorOpen = Math.min(1, this.leftDoorOpen + dtMs / 280);
-      } else if (a.entryOrigin === 'right_door') {
-        this.rightDoorOpen = Math.min(1, this.rightDoorOpen + dtMs / 180);
+      if (a.spawnMode === 'left_door') {
+        this.leftDoorOpen = Math.min(1, this.leftDoorOpen + dtMs / 260);
+      } else if (a.spawnMode === 'right_door') {
+        this.rightDoorOpen = Math.min(1, this.rightDoorOpen + dtMs / 150);
       }
 
-      item.progress = Math.min(1, item.progress + dtMs / a.durationMs);
+      if (a.role === 'monster' && (a.transformAt === 0 || item.transformed)) {
+        threatVisible = true;
+      }
+
+      const advance = dtMs / a.durationMs;
+      item.progress = Math.min(1, item.progress + advance);
+
+      // Ceiling drop height (falls rapidly from y=3.2m to floor over initial 22% of progress)
+      if (a.spawnMode === 'ceiling_drop') {
+        const dropFrac = Math.min(1, item.progress / 0.22);
+        item.dropHeight = Math.max(0, 1 - dropFrac * dropFrac);
+        if (item.dropHeight <= 0.01 && !item.landedSfxPlayed) {
+          item.landedSfxPlayed = true;
+          this.shakeIntensity = Math.max(this.shakeIntensity, 16);
+          this.haptics.doorPound();
+        }
+      }
+
+      // Floor shadow uncurl animation (0 -> 1 over first 28%)
+      if (a.spawnMode === 'floor_uncurl') {
+        item.uncurlFactor = Math.min(1, item.progress / 0.28);
+      }
 
       // Mimic transformation mid-approach
       if (a.role === 'monster' && a.transformAt > 0 && !item.transformed && item.progress >= a.transformAt) {
         item.transformed = true;
+        threatVisible = true;
         this.audio.playNeckSnap();
         this.haptics.anomalyDetected();
-        this.shakeIntensity = Math.max(this.shakeIntensity, 5.5);
+        this.shakeIntensity = Math.max(this.shakeIntensity, 6.5);
       }
 
-      // Footsteps along corridor approach (skipped for silent Hasshaku)
+      // Spatial wet footsteps
       if (!a.silentSteps && item.progress < 0.96) {
-        const stepIdx = Math.floor(item.progress * 5);
+        const stepIdx = Math.floor(item.progress * 6);
         if (stepIdx > item.lastStepIdx) {
           item.lastStepIdx = stepIdx;
-          this.audio.playFootstep(a.monsterType === 'boilerman' || a.monsterType === 'zombie');
+          const isWet = (this.stops[this.currentStopIndex]?.theme ?? 'concrete') !== 'red_carpet';
+          this.audio.playSpatialFootstep(
+            item.progress,
+            a.monsterType === 'boilerman' || a.monsterType === 'zombie',
+            isWet
+          );
         }
       }
 
@@ -436,7 +552,6 @@ export class GameEngine {
             this.haptics.rescue();
             this.emit(true);
           } else {
-            // Player shut the door on a real human — they stand still quietly outside
             item.state = 'left_behind';
           }
         } else {
@@ -445,24 +560,33 @@ export class GameEngine {
             this.triggerBreach(a.monsterType);
             return;
           } else {
-            // Blocked just in time! Monster slams the shut steel doors
             item.state = 'blocked';
             this.audio.playDoorPound();
             this.haptics.doorPound();
-            this.shakeIntensity = Math.max(this.shakeIntensity, 13);
+            this.shakeIntensity = Math.max(this.shakeIntensity, 14);
             this.doorCracks = Math.min(4, this.doorCracks + 1);
-            this.windowFaceTimer = 0.95;
+            this.windowFaceTimer = 1.05;
           }
         }
+      }
+    }
+
+    // Heartbeat tension pulses when monster/threat is active or on deep floors
+    if (threatVisible || this.displayFloor <= 16) {
+      this.heartbeatCooldown -= dtMs / 1000;
+      if (this.heartbeatCooldown <= 0) {
+        this.audio.playHeartbeatPulse(threatVisible);
+        this.heartbeatCooldown = threatVisible ? 0.68 : 1.55;
       }
     }
   }
 
   public tick(dtSeconds: number): void {
     const dtMs = Math.min(50, dtSeconds * 1000);
-    this.shakeIntensity = Math.max(0, this.shakeIntensity - dtSeconds * 34);
-    this.counterFlash = Math.max(0, this.counterFlash - dtSeconds * 2.4);
+    this.shakeIntensity = Math.max(0, this.shakeIntensity - dtSeconds * 32);
+    this.counterFlash = Math.max(0, this.counterFlash - dtSeconds * 2.2);
     this.windowFaceTimer = Math.max(0, this.windowFaceTimer - dtSeconds);
+    this.panelButtonPressedTimer = Math.max(0, this.panelButtonPressedTimer - dtSeconds);
 
     if (this.phase === 'menu' || this.phase === 'paused' || this.phase === 'ended') {
       return;
@@ -482,9 +606,10 @@ export class GameEngine {
 
       if (t >= 1) {
         this.displayFloor = targetFloor;
+        const fast = !this.goingToLobby && Boolean(this.stops[this.currentStopIndex]?.fastDoorOpen);
         this.audio.setHumActive(false);
         this.audio.playDing();
-        this.audio.playDoorOpen();
+        this.audio.playDoorOpen(fast);
         this.phase = 'opening';
         this.phaseElapsedMs = 0;
         this.emit(true);
@@ -493,7 +618,9 @@ export class GameEngine {
     }
 
     if (this.phase === 'opening') {
-      this.doorOpen = Math.min(1, this.phaseElapsedMs / 620);
+      const fast = !this.goingToLobby && Boolean(this.stops[this.currentStopIndex]?.fastDoorOpen);
+      const openDur = fast ? 430 : 660;
+      this.doorOpen = Math.min(1, this.phaseElapsedMs / openDur);
       if (this.doorOpen >= 1) {
         if (this.goingToLobby) {
           this.phase = 'lobby_exit';
@@ -516,9 +643,8 @@ export class GameEngine {
 
     if (this.phase === 'closing') {
       this.doorOpen = Math.max(0, this.doorOpen - dtSeconds * 2.55);
-      // Actors keep advancing while doors are closing so timing at 32%/52% threshold is real!
       this.updateActors(dtMs);
-      if (this.phase !== 'closing') return; // breach may have triggered
+      if (this.phase !== 'closing') return;
 
       if (this.doorOpen <= 0) {
         const currentStop = this.stops[this.currentStopIndex];
@@ -545,24 +671,29 @@ export class GameEngine {
     }
 
     if (this.phase === 'breach') {
-      if (this.phaseElapsedMs >= 1350) {
+      if (this.phaseElapsedMs >= 1550) {
         this.recordEnding('bad');
       }
       return;
     }
 
     if (this.phase === 'lobby_exit') {
-      if (this.phaseElapsedMs >= 2100) {
+      if (this.phaseElapsedMs >= 2200) {
         this.recordEnding(this.rescuedCount >= 15 ? 'good' : 'normal');
       }
     }
   }
 
   public getSnapshot(): EngineSnapshot {
+    const theme: HallwayTheme = this.goingToLobby
+      ? 'concrete'
+      : (this.stops[this.currentStopIndex]?.theme ?? 'concrete');
+
     return {
       phase: this.phase,
       difficulty: this.difficulty,
       difficultyLabel: DIFFICULTY_CONFIG[this.difficulty].label,
+      theme,
       displayFloor: this.displayFloor,
       floorDisplay: formatFloorDisplay(this.displayFloor),
       floorWithF: formatFloorWithF(this.displayFloor),
@@ -575,12 +706,15 @@ export class GameEngine {
       actors: this.runtimeActors,
       leftDoorOpen: this.leftDoorOpen,
       rightDoorOpen: this.rightDoorOpen,
+      blackoutActive: this.blackoutActive,
+      lampFlickerLevel: this.lampFlickerLevel,
+      panelButtonPressed: this.panelButtonPressedTimer > 0 ? Math.min(1, this.panelButtonPressedTimer / 0.16) : 0,
       counterFlash: this.counterFlash,
       windowFaceTimer: this.windowFaceTimer,
       shakeIntensity: this.shakeIntensity,
       breachMonster: this.breachMonster,
-      breachProgress: Math.min(1, this.phaseElapsedMs / 1350),
-      lobbyProgress: Math.min(1, this.phaseElapsedMs / 2100),
+      breachProgress: Math.min(1, this.phaseElapsedMs / 1550),
+      lobbyProgress: Math.min(1, this.phaseElapsedMs / 2200),
       ending: this.ending,
       endingTitle: this.endingTitle,
       endingSubtitle: this.endingSubtitle,

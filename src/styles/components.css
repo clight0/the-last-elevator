@@ -53,6 +53,37 @@
   text-transform: uppercase;
 }
 
+.stage-counter {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: #f3f4f6;
+  pointer-events: none;
+  z-index: 6;
+  transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.stage-counter.is-flash {
+  transform: scale(1.1);
+  background: rgba(217, 119, 6, 0.65);
+  color: #fef08a;
+}
+
+.stage-counter__icon {
+  font-size: 14px;
+  line-height: 1;
+}
+
 /* Single primary CLOSE button */
 .close-btn {
   width: 100%;

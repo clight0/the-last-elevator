@@ -28,12 +28,12 @@ export interface PlayerProfile {
 }
 
 interface SavePayload {
-  version: 2;
+  version: 3;
   profile: PlayerProfile;
   activeRun: ActiveRunSnapshot | null;
 }
 
-const STORAGE_KEY = 'elevator_save_v2';
+const STORAGE_KEY = 'elevator_save_v3';
 
 const DEFAULT_PROFILE: PlayerProfile = {
   bestRescued: 0,
@@ -52,14 +52,14 @@ export class Storage {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) {
-        return { version: 2, profile: structuredClone(DEFAULT_PROFILE), activeRun: null };
+        return { version: 3, profile: structuredClone(DEFAULT_PROFILE), activeRun: null };
       }
       const parsed = JSON.parse(raw) as Partial<SavePayload>;
-      if (parsed.version !== 2 || !parsed.profile) {
-        return { version: 2, profile: structuredClone(DEFAULT_PROFILE), activeRun: null };
+      if (parsed.version !== 3 || !parsed.profile) {
+        return { version: 3, profile: structuredClone(DEFAULT_PROFILE), activeRun: null };
       }
       return {
-        version: 2,
+        version: 3,
         profile: {
           ...DEFAULT_PROFILE,
           ...parsed.profile,
@@ -74,7 +74,7 @@ export class Storage {
         activeRun: parsed.activeRun ?? null
       };
     } catch {
-      return { version: 2, profile: structuredClone(DEFAULT_PROFILE), activeRun: null };
+      return { version: 3, profile: structuredClone(DEFAULT_PROFILE), activeRun: null };
     }
   }
 
@@ -93,7 +93,7 @@ export class Storage {
   public saveProfile(profile: PlayerProfile): void {
     const current = this.readRaw();
     this.writeRaw({
-      version: 2,
+      version: 3,
       profile,
       activeRun: current.activeRun
     });
@@ -109,7 +109,7 @@ export class Storage {
   public saveActiveRun(run: ActiveRunSnapshot): void {
     const current = this.readRaw();
     this.writeRaw({
-      version: 2,
+      version: 3,
       profile: current.profile,
       activeRun: run
     });
@@ -118,7 +118,7 @@ export class Storage {
   public clearActiveRun(): void {
     const current = this.readRaw();
     this.writeRaw({
-      version: 2,
+      version: 3,
       profile: current.profile,
       activeRun: null
     });

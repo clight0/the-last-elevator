@@ -14,11 +14,13 @@
   },
   "dependencies": {
     "@capacitor/app": "^9.0.3",
-    "@capacitor/core": "^9.2.1"
+    "@capacitor/core": "^9.2.1",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@capacitor/android": "^9.2.1",
     "@capacitor/cli": "^8.7.2",
+    "@types/three": "^0.188.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   }

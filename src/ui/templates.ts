@@ -14,6 +14,11 @@ export function renderAppShell(): string {
           </svg>
         </button>
       </div>
+
+      <div class="stage-counter is-hidden" id="stage-counter" aria-live="polite">
+        <span class="stage-counter__icon" aria-hidden="true">🧍</span>
+        <span id="stage-counter-val">0 / 15</span>
+      </div>
     </section>
 
     <!-- SINGLE-BUTTON BOTTOM THUMB-ZONE -->
@@ -122,16 +127,16 @@ export function renderAppShell(): string {
         <h2 class="modal-card__title" id="howto-title">Nasıl Oynanır?</h2>
         <div class="rule-list">
           <div class="rule-item">
-            <strong>1. İnsan Gelirse</strong>
-            Sol alttaki sayaç <code>+1</code> artana kadar bekle, ardından <strong>Kapıyı Kapat</strong>.
+            <strong>1. İnsan Gelirse (2–3 Kişi Olabilir)</strong>
+            Aynı katta birden fazla insan (yavaş yürüyen yaşlı yolcu dahil) gelebilir. Hepsi binip sol alttaki sayaç artana kadar bekle, ardından <strong>Kapıyı Kapat</strong>.
           </div>
           <div class="rule-item">
-            <strong>2. Canavar veya Taklitçi Gelirse</strong>
-            Bazıları normal insan gibi yürür ve kapıya yaklaşınca dönüşür. İçeri girmeden <strong>Kapıyı Kapat</strong>.
+            <strong>2. Canavar, Taklitçi ve Ani Tuzaklar</strong>
+            Bazıları insan gibi yürüyüp yaklaşınca dönüşür. Tavandan düşme, yan kapıdan fırlama, yerden doğrulma ve florasan kararmasında aniden yaklaşma tuzaklarına dikkat et.
           </div>
           <div class="rule-item">
             <strong>3. Kovalama ve Boş Katlar</strong>
-            Birinin arkasından canavar koşuyorsa, yolcu biner binmez kapıyı kapat. Boş katlarda da ilerlemek için kapıyı kapatmalısın.
+            Birinin veya grubun arkasından canavar koşuyorsa yolcular biner binmez kapıyı kapat. Boş katlarda da ilerlemek için kapıyı kapatmalısın.
           </div>
         </div>
         <button type="button" class="primary-btn primary-btn--brass" id="btn-howto-close">Anladım</button>

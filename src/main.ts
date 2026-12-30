@@ -75,7 +75,10 @@ function boot(): void {
 
   // Allow tapping the in-world right-side elevator panel >|< button directly
   canvas.addEventListener('pointerdown', (e) => {
-    if (renderer.isPanelCloseHit(e.clientX, e.clientY) && engine.getSnapshot().canCloseDoor) {
+    if (
+      renderer.isPanelCloseHit(e.clientX, e.clientY) &&
+      (engine.getPhase() === 'open' || engine.getPhase() === 'opening')
+    ) {
       engine.closeDoor();
     }
   });
