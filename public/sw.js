@@ -1,4 +1,4 @@
-const CACHE_NAME = 'elevator-cache-v4';
+const CACHE_NAME = 'elevator-cache-v5';
 
 const PRECACHE_ASSETS = [
   './',

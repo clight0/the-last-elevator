@@ -6,7 +6,7 @@
 
 En güncel **imzalı (release)** Android APK sürümünü doğrudan GitHub Releases üzerinden indirebilirsiniz:
 
-- **[⬇️ Son Sürümü İndir (the-last-elevator-v1.3.0.apk)](https://github.com/clight0/the-last-elevator/releases/latest/download/the-last-elevator-v1.3.0.apk)**
+- **[⬇️ Son Sürümü İndir (the-last-elevator-v1.4.0.apk)](https://github.com/clight0/the-last-elevator/releases/latest/download/the-last-elevator-v1.4.0.apk)**
 - **[📦 Tüm Sürümler (Releases)](https://github.com/clight0/the-last-elevator/releases)**
 
 ### Sabit İmza Bilgisi (Güncellemeler İçin)
@@ -23,18 +23,16 @@ Tüm resmi sürümler aynı sabit anahtarla (keystore) imzalanır. Böylece yeni
 
 ## Nasıl Oynanır?
 
-- **İnsan gelirse:** Sol alttaki sayaç (`🧍 X / 15`) artana kadar bekle, ardından **`Kapıyı Kapat`** (veya sağdaki 3D asansör panelindeki **`>|<`** tuşu / `Space`). Bazı katlarda **2 veya 3 kişi** (yavaş yürüyen yaşlı yolcu dahil) aynı anda gelebilir; hepsi binmeden kapatma!
-- **Canavar veya taklitçi gelirse:** Bazı taklitçiler kapıya yaklaşınca dönüşür (sarmal yüz, kırık boyun, beyin taklitçisi, yarık yüz, çuval kafa). Tavan düşmesi, yan kapıdan fırlama, ıslak zeminden doğrulma veya florasan kesintisinde aniden yaklaşma tuzaklarına dikkat et.
-- **Kovalama & boş katlar:** Arkadan canavar koşuyorsa yolcular biner binmez hemen kapıyı kapat. Boş katlarda da ilerlemek için kapıyı kapatmalısın.
+- **İnsan gelirse:** Sol alttaki sayaç (`🧍 X / 15`) artana kadar bekle, ardından **`Kapıyı Kapat`** (veya sağdaki 3D asansör panelindeki **`>|<`** tuşu / `Space`). Bazı katlarda **2 veya 3 kişi** (yavaş yaşlı yolcu dahil) aynı anda gelebilir; hepsi içeri girmeden kapatma!
+- **Sessiz taklitçiler & ani tuzaklar:** Taklitçiler kapıya yaklaşınca **hiç ses çıkarmadan** dönüşür; odaklanıp yüzlerini takip etmelisin. Koridor boş sanılırken **sol/sağ yan kapılardan fırlayan** veya **doğrudan ön florasan ışığının altına tavandan düşen** canavarlara dikkat et.
+- **Şeffaf telli cam kapı:** Kapılar kapalıyken bile telli güvenlik camından akan karanlık asansör boşluğunu ve dışarıda cama vuran yaratıkları görebilirsin.
 
 ## Özellikler
 
-- **Gerçek Zamanlı 3D WebGL (Three.js) Korku Atmosferi:** Soyulmuş beton duvarlar, paslı fırçalanmış çelik kapı kasası, sağda amber LED göstergeli 3D kontrol paneli, ıslak yansımalı zemin, 3 farklı koridor teması ve titreyen florasan aydınlatma.
-- **Çoklu İnsan & Ani Saldırı Mekanikleri (`50F → 01F`):** 48F sabit insan ve 45F sabit taklitçi; her turda tam **15 gerçek insan**, çoklu insan katları, kovalama sahneleri, florasan kararma sıçramaları, tavandan düşen `Boilerman`, yan kapıdan fırlayan `Three-Faces` ve toplam **16 eklemli 3D canavar/taklitçi**.
-- **3 Zorluk Modu:** **Kolay**, **Orta** ve **Zor** (hız, taklitçi dönüşüm mesafesi ve kovalama aralığı değişir).
-- **3 Son:** **Herkes Kurtuldu (`15/15`)**, **Kaçtın (`0–14/15`)** ve **İçeri Aldın** (canavar kabine girer).
-- **Mobil Öncelikli 9:16 Düzen:** `100dvh`, `env(safe-area-inset-*)`, tüm butonlar `≥ 44×44px`; masaüstünde ortalanmış `max-width: 450px` mobil çerçeve.
-- **Ses, Titreşim, PWA & Android APK:** İlk dokunuşta açılan Web Audio API (florasan vızıltısı, mekansal ayak sesleri, kalp atışı), `navigator.vibrate`, `localStorage` otomatik kayıt, çevrimdışı `sw.js` ve Capacitor Android (`portrait`, immersive fullscreen, donanım geri tuşu yönetimi).
+- **Karanlık Gölgeli 3D WebGL & Post-Processing (`Three.js`):** Dar konili gölge düşüren tavan `SpotLight`, köşe AO karartması, duvar/zemin/kumaş `bumpMap` dokuları, ayak altı temas gölgeleri, film greni, ağır vignette, chromatic aberration ve ACES filmik tonlama shader'ı.
+- **Transparan Telli Cam Kapılar & Gerçekçi Fizik:** İniş sırasında camdan görünen akan beton şaft, mesafeye kilitli kaymayan yürüyüş, dirsek eklemli/3B yüz hacimli modeller, kabin fren yaylanması, ağır kapı kapanış eğrisi ve içeri adım atan yolcular.
+- **Daha Zor & Gerilimli Oynanış (`50F → 01F`):** Tam **15 gerçek insan**, **16 eklemli canavar/taklitçi**, **tamamen sessiz taklitçi dönüşümleri**, sık yan kapı / tavan düşmesi pusuları ve kaybedildiğinde tam ekran **3D lunge jumpscare**.
+- **Sürekli Korku Müziği & Sesler:** Prosedürel beating sub-bass drone + disonant yaylı/metalik harmonikler (derinlik ve tehdide göre gerilimi artar), çok katmanlı jumpscare çığlığı, `navigator.vibrate`, `localStorage` otomatik kayıt, çevrimdışı `sw.js` ve Capacitor Android (`portrait`, immersive fullscreen, donanım geri tuşu yönetimi).
 
 ## Geliştirme
 

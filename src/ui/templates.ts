@@ -128,15 +128,15 @@ export function renderAppShell(): string {
         <div class="rule-list">
           <div class="rule-item">
             <strong>1. İnsan Gelirse (2–3 Kişi Olabilir)</strong>
-            Aynı katta birden fazla insan (yavaş yürüyen yaşlı yolcu dahil) gelebilir. Hepsi binip sol alttaki sayaç artana kadar bekle, ardından <strong>Kapıyı Kapat</strong>.
+            Aynı katta birden fazla insan (yavaş yaşlı yolcu dahil) gelebilir. Hepsi kabine girip sayaç artana kadar bekle, ardından <strong>Kapıyı Kapat</strong>.
           </div>
           <div class="rule-item">
-            <strong>2. Canavar, Taklitçi ve Ani Tuzaklar</strong>
-            Bazıları insan gibi yürüyüp yaklaşınca dönüşür. Tavandan düşme, yan kapıdan fırlama, yerden doğrulma ve florasan kararmasında aniden yaklaşma tuzaklarına dikkat et.
+            <strong>2. Sessiz Taklitçi &amp; Ani Tuzaklar</strong>
+            Taklitçiler dönüşürken <strong>ses çıkmaz</strong> — yüzlerine dikkatle odaklan! Koridor boş görünse bile sol/sağ yan kapılardan fırlayan veya ön tavandan düşen canavarlara karşı tetikte ol.
           </div>
           <div class="rule-item">
-            <strong>3. Kovalama ve Boş Katlar</strong>
-            Birinin veya grubun arkasından canavar koşuyorsa yolcular biner binmez kapıyı kapat. Boş katlarda da ilerlemek için kapıyı kapatmalısın.
+            <strong>3. Camdan Gözlem &amp; Kovalama</strong>
+            Telli cam kapıdan dışarıyı görebilirsin. Kovalama anlarında yolcular girer girmez kapat; hata yaparsan kurtuluş yok.
           </div>
         </div>
         <button type="button" class="primary-btn primary-btn--brass" id="btn-howto-close">Anladım</button>

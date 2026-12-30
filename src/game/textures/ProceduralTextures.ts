@@ -37,11 +37,17 @@ export interface ProceduralTexturePack {
   doorSteelMap: THREE.CanvasTexture;
   wetConcreteMap: THREE.CanvasTexture;
   wetConcreteRough: THREE.CanvasTexture;
+  wetConcreteBump: THREE.CanvasTexture;
   corridorWallMap: THREE.CanvasTexture;
+  corridorWallBump: THREE.CanvasTexture;
   apartmentWallMap: THREE.CanvasTexture;
   redCarpetMap: THREE.CanvasTexture;
   woodDoorMap: THREE.CanvasTexture;
   ceilingConcreteMap: THREE.CanvasTexture;
+  wiredGlassMap: THREE.CanvasTexture;
+  fabricBump: THREE.CanvasTexture;
+  contactShadowMap: THREE.CanvasTexture;
+  shaftWallMap: THREE.CanvasTexture;
   faces: {
     human: THREE.CanvasTexture;
     humanFemale: THREE.CanvasTexture;
@@ -248,10 +254,12 @@ export function createProceduralTextures(): ProceduralTexturePack {
   // 4. Wet Mottled Concrete Corridor Floor (organic value noise + streaked dampness, zero polka dots)
   const [wfC, wf] = makeCanvas(512, 512);
   const [wfrC, wfr] = makeCanvas(512, 512);
+  const [wfbC, wfb] = makeCanvas(512, 512);
   {
     const rng = seededRand(404);
     const imgW = wf.createImageData(512, 512);
     const imgR = wfr.createImageData(512, 512);
+    const imgB = wfb.createImageData(512, 512);
 
     // Coarse periodic grids for smooth organic value noise
     const g1 = 16;
@@ -289,27 +297,38 @@ export function createProceduralTextures(): ProceduralTexturePack {
         const centerWet = Math.abs(u - 0.5) < 0.34 ? 0.12 : 0.0;
         const wetMask = combined - centerWet < 0.42 ? 1.0 - Math.max(0, (combined - centerWet) / 0.42) : 0;
 
-        const base = Math.floor(48 + combined * 44 - wetMask * 16);
+        const base = Math.floor(42 + combined * 42 - wetMask * 15);
         const idx = (y * 512 + x) * 4;
         imgW.data[idx] = base + 3;
         imgW.data[idx + 1] = base + 1;
         imgW.data[idx + 2] = base - 2;
         imgW.data[idx + 3] = 255;
 
-        // Mirror-smooth roughness (~28) on wet sheen streaks, matte (~215) on dry concrete
         const roughVal = Math.floor(Math.max(24, Math.min(238, 215 - wetMask * 188 + (fine - 0.5) * 28)));
         imgR.data[idx] = roughVal;
         imgR.data[idx + 1] = roughVal;
         imgR.data[idx + 2] = roughVal;
         imgR.data[idx + 3] = 255;
+
+        // Flat glass-smooth water puddle (128), pitted concrete grit outside (85..175)
+        const bumpVal = wetMask > 0.35
+          ? 128
+          : Math.floor(85 + (mid * 0.45 + fine * 0.55) * 90);
+        imgB.data[idx] = bumpVal;
+        imgB.data[idx + 1] = bumpVal;
+        imgB.data[idx + 2] = bumpVal;
+        imgB.data[idx + 3] = 255;
       }
     }
     wf.putImageData(imgW, 0, 0);
     wfr.putImageData(imgR, 0, 0);
+    wfb.putImageData(imgB, 0, 0);
 
-    // Faint slab expansion joints & longitudinal scuff streaks
-    wf.strokeStyle = 'rgba(18, 17, 15, 0.34)';
+    // Faint slab expansion joints & recessed grooves in bump map
+    wf.strokeStyle = 'rgba(18, 17, 15, 0.38)';
     wf.lineWidth = 2;
+    wfb.strokeStyle = 'rgb(40, 40, 40)';
+    wfb.lineWidth = 3;
     for (let k = 0; k < 512; k += 128) {
       wf.beginPath();
       wf.moveTo(k, 0);
@@ -317,13 +336,22 @@ export function createProceduralTextures(): ProceduralTexturePack {
       wf.moveTo(0, k);
       wf.lineTo(512, k);
       wf.stroke();
+
+      wfb.beginPath();
+      wfb.moveTo(k, 0);
+      wfb.lineTo(k, 512);
+      wfb.moveTo(0, k);
+      wfb.lineTo(512, k);
+      wfb.stroke();
     }
   }
   const wetConcreteMap = track(toTexture(wfC, 1, 5, true));
   const wetConcreteRough = track(toTexture(wfrC, 1, 5, false));
+  const wetConcreteBump = track(toTexture(wfbC, 1, 5, false));
 
-  // 5. Industrial Concrete Corridor Wall (lighter weathered damp grey so lighting carries cleanly)
+  // 5. Industrial Concrete Corridor Wall + Bump + Corner AO Grime
   const [cwC, cw] = makeCanvas(512, 512);
+  const [cwbC, cwb] = makeCanvas(512, 512);
   {
     const rng = seededRand(505);
     const g = cw.createLinearGradient(0, 0, 0, 512);
@@ -333,11 +361,15 @@ export function createProceduralTextures(): ProceduralTexturePack {
     g.addColorStop(1, '#2b2926');
     cw.fillStyle = g;
     cw.fillRect(0, 0, 512, 512);
+    cwb.fillStyle = '#808080';
+    cwb.fillRect(0, 0, 512, 512);
 
     // Vertical formwork panel joints
     cw.fillStyle = 'rgba(20, 18, 16, 0.35)';
+    cwb.fillStyle = '#2c2c2c';
     for (let x = 0; x < 512; x += 128) {
       cw.fillRect(x, 0, 2, 512);
+      cwb.fillRect(x, 0, 3, 512);
     }
 
     // Water seepage vertical stains
@@ -348,16 +380,35 @@ export function createProceduralTextures(): ProceduralTexturePack {
       cw.fillStyle = `rgba(30, 24, 18, ${0.12 + rng() * 0.2})`;
       cw.fillRect(x, rng() * 100, w, h);
     }
-    // Fine wall grit
+    // Fine wall grit & bump pitting
     for (let i = 0; i < 7000; i++) {
+      const x = rng() * 512;
+      const y = rng() * 512;
       const v = Math.floor(64 + rng() * 44);
       cw.fillStyle = `rgba(${v},${v},${v - 4},0.22)`;
-      cw.fillRect(rng() * 512, rng() * 512, 2, 2);
+      cw.fillRect(x, y, 2, 2);
+      const bv = Math.floor(96 + rng() * 68);
+      cwb.fillStyle = `rgb(${bv},${bv},${bv})`;
+      cwb.fillRect(x, y, 2, 2);
     }
+
+    // Heavy top ceiling & bottom floor corner AO grime gradients
+    const topAo = cw.createLinearGradient(0, 0, 0, 52);
+    topAo.addColorStop(0, 'rgba(4, 5, 6, 0.62)');
+    topAo.addColorStop(1, 'rgba(4, 5, 6, 0)');
+    cw.fillStyle = topAo;
+    cw.fillRect(0, 0, 512, 52);
+
+    const botAo = cw.createLinearGradient(0, 452, 0, 512);
+    botAo.addColorStop(0, 'rgba(4, 5, 6, 0)');
+    botAo.addColorStop(1, 'rgba(4, 5, 6, 0.62)');
+    cw.fillStyle = botAo;
+    cw.fillRect(0, 452, 512, 60);
   }
   const corridorWallMap = track(toTexture(cwC, 4, 1, true));
+  const corridorWallBump = track(toTexture(cwbC, 4, 1, false));
 
-  // 6. Weathered Apartment Hallway Wall
+  // 6. Weathered Apartment Hallway Wall + Corner AO Grime
   const [awC, aw] = makeCanvas(512, 512);
   {
     const rng = seededRand(606);
@@ -379,6 +430,18 @@ export function createProceduralTextures(): ProceduralTexturePack {
       aw.fillStyle = `rgba(46, 34, 22, ${0.1 + rng() * 0.18})`;
       aw.fillRect(sx, sy, 6 + rng() * 18, 22 + rng() * 54);
     }
+
+    const topAo = aw.createLinearGradient(0, 0, 0, 48);
+    topAo.addColorStop(0, 'rgba(4, 5, 6, 0.62)');
+    topAo.addColorStop(1, 'rgba(4, 5, 6, 0)');
+    aw.fillStyle = topAo;
+    aw.fillRect(0, 0, 512, 48);
+
+    const botAo = aw.createLinearGradient(0, 452, 0, 512);
+    botAo.addColorStop(0, 'rgba(4, 5, 6, 0)');
+    botAo.addColorStop(1, 'rgba(4, 5, 6, 0.62)');
+    aw.fillStyle = botAo;
+    aw.fillRect(0, 452, 512, 60);
   }
   const apartmentWallMap = track(toTexture(awC, 4, 1, true));
 
@@ -511,92 +574,128 @@ export function createProceduralTextures(): ProceduralTexturePack {
   // Spiral Mimic (hypnotic Uzumaki cavity)
   const [spC, sp] = makeCanvas(256, 256);
   {
-    sp.fillStyle = '#c2b2a4';
+    sp.fillStyle = '#c4b4a6';
     sp.fillRect(0, 0, 256, 256);
-    sp.fillStyle = '#09090b';
+    sp.fillStyle = '#050406';
     sp.beginPath();
-    sp.arc(128, 128, 86, 0, Math.PI * 2);
+    sp.arc(128, 128, 92, 0, Math.PI * 2);
     sp.fill();
-    sp.strokeStyle = '#e5e7eb';
-    sp.lineWidth = 8;
+    sp.strokeStyle = '#d4d4d8';
+    sp.lineWidth = 7;
     sp.beginPath();
-    for (let a = 0; a < Math.PI * 9; a += 0.16) {
-      const r = a * 2.95;
+    for (let a = 0; a < Math.PI * 10; a += 0.14) {
+      const r = a * 2.85;
       const px = 128 + Math.cos(a) * r;
       const py = 128 + Math.sin(a) * r;
       if (a === 0) sp.moveTo(px, py);
       else sp.lineTo(px, py);
     }
     sp.stroke();
+    sp.fillStyle = 'rgba(130, 18, 22, 0.35)';
+    sp.beginPath();
+    sp.arc(128, 128, 24, 0, Math.PI * 2);
+    sp.fill();
   }
 
-  // Veil Mimic (matches the beige-suit screaming open-jaw woman from reference photo!)
+  // Veil Mimic (high-contrast screaming open-jaw woman)
   const [vlC, vl] = makeBaseFace('#b9afa6', true);
   {
-    // Hollow dark eyes
+    // Deep sunken black sockets with wet crimson pinpoint glare
     for (const ex of [92, 164]) {
-      vl.fillStyle = '#070506';
+      vl.fillStyle = '#050304';
       vl.beginPath();
-      vl.ellipse(ex, 106, 15, 16, 0, 0, Math.PI * 2);
+      vl.ellipse(ex, 106, 18, 20, 0, 0, Math.PI * 2);
       vl.fill();
-      vl.fillStyle = '#b91c1c';
+      vl.fillStyle = '#ef4444';
       vl.beginPath();
-      vl.arc(ex, 106, 2.5, 0, Math.PI * 2);
+      vl.arc(ex, 106, 2.8, 0, Math.PI * 2);
+      vl.fill();
+      vl.fillStyle = 'rgba(255,255,255,0.65)';
+      vl.beginPath();
+      vl.arc(ex - 2, 104, 1.3, 0, Math.PI * 2);
       vl.fill();
     }
-    // Tall stretched cavernous torn mouth
-    vl.fillStyle = '#2a0709';
+    // Torn cheek gore streaks
+    vl.strokeStyle = 'rgba(92, 10, 14, 0.65)';
+    vl.lineWidth = 4;
     vl.beginPath();
-    vl.ellipse(128, 178, 30, 52, 0, 0, Math.PI * 2);
-    vl.fill();
-    vl.fillStyle = '#070304';
+    vl.moveTo(96, 145);
+    vl.lineTo(100, 178);
+    vl.moveTo(160, 145);
+    vl.lineTo(156, 178);
+    vl.stroke();
+    // Cavernous unhinged screaming mouth + jagged upper teeth
+    vl.fillStyle = '#2d0608';
     vl.beginPath();
-    vl.ellipse(128, 180, 21, 42, 0, 0, Math.PI * 2);
+    vl.ellipse(128, 182, 34, 56, 0, 0, Math.PI * 2);
     vl.fill();
+    vl.fillStyle = '#040203';
+    vl.beginPath();
+    vl.ellipse(128, 184, 24, 46, 0, 0, Math.PI * 2);
+    vl.fill();
+    vl.fillStyle = '#dcd4c4';
+    for (let tx = 108; tx <= 148; tx += 8) {
+      vl.beginPath();
+      vl.moveTo(tx - 3, 142);
+      vl.lineTo(tx + 3, 142);
+      vl.lineTo(tx, 152 + ((tx / 8) % 2) * 3);
+      vl.closePath();
+      vl.fill();
+    }
   }
 
-  // Brain Mimic (rolled white eyes + bloody cortical cracks)
+  // Brain Mimic (rolled white eyes + bloody cortical fissures)
   const [brC, br] = makeBaseFace('#b5a398', false);
   {
     for (const ex of [92, 164]) {
+      const sg = br.createRadialGradient(ex, 108, 6, ex, 108, 24);
+      sg.addColorStop(0, 'rgba(60, 6, 10, 0.85)');
+      sg.addColorStop(1, 'rgba(0,0,0,0)');
+      br.fillStyle = sg;
+      br.fillRect(ex - 24, 84, 48, 48);
+
       br.fillStyle = '#f8fafc';
       br.beginPath();
-      br.ellipse(ex, 108, 15, 12, 0, 0, Math.PI * 2);
+      br.ellipse(ex, 108, 16, 13, 0, 0, Math.PI * 2);
       br.fill();
-      br.fillStyle = '#7f1d1d';
+      br.fillStyle = '#991b1b';
       br.beginPath();
-      br.arc(ex, 101, 3, 0, Math.PI * 2);
+      br.arc(ex, 101, 3.2, 0, Math.PI * 2);
       br.fill();
     }
-    br.fillStyle = '#991b1b';
-    br.fillRect(0, 0, 256, 72);
-    br.strokeStyle = '#5c141c';
-    br.lineWidth = 4;
-    for (let x = 20; x < 240; x += 28) {
+    br.fillStyle = '#7f1d1d';
+    br.fillRect(0, 0, 256, 76);
+    br.strokeStyle = '#3c0b10';
+    br.lineWidth = 5;
+    for (let x = 20; x < 240; x += 26) {
       br.beginPath();
-      br.moveTo(x, 10);
-      br.bezierCurveTo(x - 12, 34, x + 16, 48, x, 72);
+      br.moveTo(x, 8);
+      br.bezierCurveTo(x - 14, 34, x + 16, 48, x, 76);
       br.stroke();
     }
+    br.fillStyle = 'rgba(255, 220, 210, 0.25)';
+    br.fillRect(10, 18, 236, 4);
   }
 
-  // Broken Neck (dead wide staring eyes & slack mouth)
+  // Broken Neck (dead wide staring eyes & slack darkened mouth)
   const [bnC, bn] = makeBaseFace('#a59e96', false);
   {
     for (const ex of [92, 164]) {
-      bn.fillStyle = '#0a0808';
+      bn.fillStyle = '#070506';
       bn.beginPath();
-      bn.ellipse(ex, 108, 15, 15, 0, 0, Math.PI * 2);
+      bn.ellipse(ex, 108, 17, 17, 0, 0, Math.PI * 2);
       bn.fill();
-      bn.fillStyle = '#f1f5f9';
+      bn.fillStyle = '#f8fafc';
       bn.beginPath();
-      bn.arc(ex, 108, 3, 0, Math.PI * 2);
+      bn.arc(ex, 108, 3.2, 0, Math.PI * 2);
       bn.fill();
     }
-    bn.fillStyle = '#180607';
+    bn.fillStyle = '#120405';
     bn.beginPath();
-    bn.ellipse(128, 182, 22, 18, 0, 0, Math.PI * 2);
+    bn.ellipse(128, 184, 26, 22, 0, 0, Math.PI * 2);
     bn.fill();
+    bn.fillStyle = '#3b0a0e';
+    bn.fillRect(112, 168, 32, 6);
   }
 
   // Burlap Sack Head
@@ -606,60 +705,194 @@ export function createProceduralTextures(): ProceduralTexturePack {
     sk.fillStyle = '#8b7254';
     sk.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 256; i += 6) {
-      sk.fillStyle = 'rgba(42, 30, 18, 0.25)';
+      sk.fillStyle = 'rgba(42, 30, 18, 0.28)';
       sk.fillRect(i, 0, 2, 256);
       sk.fillRect(0, i, 256, 2);
     }
-    for (let i = 0; i < 12; i++) {
-      sk.fillStyle = 'rgba(48, 22, 12, 0.22)';
+    for (let i = 0; i < 14; i++) {
+      sk.fillStyle = 'rgba(48, 16, 10, 0.28)';
       sk.beginPath();
       sk.ellipse(rng() * 256, rng() * 256, 18 + rng() * 24, 14 + rng() * 22, 0, 0, Math.PI * 2);
       sk.fill();
     }
-    sk.fillStyle = '#090706';
+    sk.fillStyle = '#070504';
     sk.beginPath();
-    sk.ellipse(90, 118, 18, 22, 0.15, 0, Math.PI * 2);
-    sk.ellipse(166, 122, 17, 20, -0.2, 0, Math.PI * 2);
+    sk.ellipse(90, 118, 20, 24, 0.15, 0, Math.PI * 2);
+    sk.ellipse(166, 122, 19, 22, -0.2, 0, Math.PI * 2);
     sk.fill();
   }
 
   // Boilerman Rusted Iron Welder Mask
   const [bmC, bm] = makeCanvas(256, 256);
   {
-    bm.fillStyle = '#3c3732';
+    bm.fillStyle = '#342f2a';
     bm.fillRect(0, 0, 256, 256);
-    bm.fillStyle = '#6b3a1e';
-    bm.fillRect(0, 160, 256, 96);
-    bm.strokeStyle = '#141210';
+    bm.fillStyle = '#6b3319';
+    bm.fillRect(0, 156, 256, 100);
+    bm.strokeStyle = '#0e0c0a';
     bm.lineWidth = 8;
     bm.strokeRect(42, 74, 172, 64);
-    bm.fillStyle = '#09090b';
+    bm.fillStyle = '#050507';
     bm.fillRect(54, 86, 62, 40);
     bm.fillRect(140, 86, 62, 40);
-    // Breathing grille slits
+    // Faint dirty amber eye glints inside welder slit
+    bm.fillStyle = 'rgba(220, 90, 30, 0.65)';
+    bm.beginPath();
+    bm.arc(85, 106, 4.5, 0, Math.PI * 2);
+    bm.arc(171, 106, 4.5, 0, Math.PI * 2);
+    bm.fill();
     for (let x = 76; x <= 180; x += 20) {
-      bm.fillRect(x, 170, 8, 52);
+      bm.fillStyle = '#080706';
+      bm.fillRect(x, 170, 8, 54);
     }
   }
 
-  // Monster Pale Horror Face
-  const [mpC, mp] = makeBaseFace('#b9b4ac', true);
+  // Monster Pale Horror Face (high-contrast close-up jumpscare face)
+  const [mpC, mp] = makeBaseFace('#c2bcb2', true);
   {
     for (const ex of [92, 164]) {
-      mp.fillStyle = '#080607';
+      mp.fillStyle = '#050304';
       mp.beginPath();
-      mp.ellipse(ex, 108, 18, 19, 0, 0, Math.PI * 2);
+      mp.ellipse(ex, 108, 21, 22, 0, 0, Math.PI * 2);
       mp.fill();
-      mp.fillStyle = '#dc2626';
+      mp.fillStyle = '#ef4444';
       mp.beginPath();
-      mp.arc(ex, 108, 3, 0, Math.PI * 2);
+      mp.arc(ex, 108, 3.6, 0, Math.PI * 2);
+      mp.fill();
+      mp.fillStyle = '#ffffff';
+      mp.beginPath();
+      mp.arc(ex - 2, 105, 1.4, 0, Math.PI * 2);
       mp.fill();
     }
-    mp.fillStyle = '#120506';
+    mp.fillStyle = '#200507';
     mp.beginPath();
-    mp.ellipse(128, 182, 28, 34, 0, 0, Math.PI * 2);
+    mp.ellipse(128, 184, 34, 42, 0, 0, Math.PI * 2);
     mp.fill();
+    mp.fillStyle = '#050203';
+    mp.beginPath();
+    mp.ellipse(128, 186, 26, 33, 0, 0, Math.PI * 2);
+    mp.fill();
+    mp.fillStyle = '#e5dcc8';
+    for (let tx = 106; tx <= 150; tx += 9) {
+      mp.fillRect(tx - 2.5, 152, 5, 10);
+      mp.fillRect(tx - 2.5, 206, 5, 8);
+    }
   }
+
+  // 12. Transparent Industrial Wired Safety Glass (elevator door windows)
+  const [wgC, wg] = makeCanvas(256, 512);
+  {
+    const rng = seededRand(1313);
+    wg.clearRect(0, 0, 256, 512);
+    // Subtle translucent cool glass tint (~85% clear!)
+    wg.fillStyle = 'rgba(170, 198, 192, 0.14)';
+    wg.fillRect(0, 0, 256, 512);
+
+    // 45° diamond industrial wire-mesh grid
+    wg.strokeStyle = 'rgba(28, 34, 36, 0.46)';
+    wg.lineWidth = 1.3;
+    const step = 22;
+    wg.beginPath();
+    for (let k = -512; k <= 768; k += step) {
+      wg.moveTo(k, 0);
+      wg.lineTo(k + 512, 512);
+      wg.moveTo(k, 512);
+      wg.lineTo(k + 512, 0);
+    }
+    wg.stroke();
+
+    // Subtle vertical diagonal glare reflection streak
+    const glare = wg.createLinearGradient(0, 0, 256, 280);
+    glare.addColorStop(0.2, 'rgba(220, 236, 232, 0)');
+    glare.addColorStop(0.45, 'rgba(220, 236, 232, 0.10)');
+    glare.addColorStop(0.58, 'rgba(220, 236, 232, 0)');
+    wg.fillStyle = glare;
+    wg.fillRect(0, 0, 256, 512);
+
+    // Faint condensation & smudge spots
+    for (let i = 0; i < 8; i++) {
+      const sx = 24 + rng() * 208;
+      const sy = 36 + rng() * 440;
+      const rad = 28 + rng() * 52;
+      const sg = wg.createRadialGradient(sx, sy, 2, sx, sy, rad);
+      sg.addColorStop(0, 'rgba(210, 222, 218, 0.08)');
+      sg.addColorStop(1, 'rgba(210, 222, 218, 0)');
+      wg.fillStyle = sg;
+      wg.fillRect(sx - rad, sy - rad, rad * 2, rad * 2);
+    }
+
+    // Dark rubber seal perimeter bezel vignette
+    wg.strokeStyle = 'rgba(10, 12, 14, 0.68)';
+    wg.lineWidth = 24;
+    wg.strokeRect(0, 0, 256, 512);
+  }
+  const wiredGlassMap = track(toTexture(wgC, 1, 1, true));
+  wiredGlassMap.wrapS = THREE.ClampToEdgeWrapping;
+  wiredGlassMap.wrapT = THREE.ClampToEdgeWrapping;
+
+  // 13. Woven Cloth Fabric Bump Map (gives coats/pants tactile weave & wrinkle depth)
+  const [fbC, fb] = makeCanvas(128, 128);
+  {
+    const rng = seededRand(1414);
+    const img = fb.createImageData(128, 128);
+    for (let y = 0; y < 128; y++) {
+      const fold = Math.sin(y * 0.2) * 8;
+      for (let x = 0; x < 128; x++) {
+        const weave = ((x + y) % 2 === 0 ? 10 : -10) + Math.sin(x * 0.15) * 6;
+        const v = Math.floor(Math.max(92, Math.min(168, 128 + weave + fold + (rng() - 0.5) * 14)));
+        const idx = (y * 128 + x) * 4;
+        img.data[idx] = v;
+        img.data[idx + 1] = v;
+        img.data[idx + 2] = v;
+        img.data[idx + 3] = 255;
+      }
+    }
+    fb.putImageData(img, 0, 0);
+  }
+  const fabricBump = track(toTexture(fbC, 4, 4, false));
+
+  // 14. Soft Grounded Contact AO Shadow Blob (anchors actor feet to wet concrete)
+  const [csC, cs] = makeCanvas(128, 128);
+  {
+    cs.clearRect(0, 0, 128, 128);
+    const cg = cs.createRadialGradient(64, 64, 4, 64, 64, 60);
+    cg.addColorStop(0, 'rgba(0, 0, 0, 0.85)');
+    cg.addColorStop(0.45, 'rgba(0, 0, 0, 0.42)');
+    cg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    cs.fillStyle = cg;
+    cs.fillRect(0, 0, 128, 128);
+  }
+  const contactShadowMap = track(toTexture(csC, 1, 1, true));
+  contactShadowMap.wrapS = THREE.ClampToEdgeWrapping;
+  contactShadowMap.wrapT = THREE.ClampToEdgeWrapping;
+
+  // 15. Dark Concrete Elevator Shaft Wall (seen scrolling through transparent glass doors during descent)
+  const [swC, sw] = makeCanvas(256, 512);
+  {
+    const rng = seededRand(1515);
+    sw.fillStyle = '#141618';
+    sw.fillRect(0, 0, 256, 512);
+    for (let i = 0; i < 3600; i++) {
+      const v = Math.floor(14 + rng() * 24);
+      sw.fillStyle = `rgba(${v},${v + 1},${v + 2},0.45)`;
+      sw.fillRect(rng() * 256, rng() * 512, 2, 2);
+    }
+    // Vertical rust & oil drips
+    for (let i = 0; i < 28; i++) {
+      sw.fillStyle = `rgba(52, 34, 22, ${0.15 + rng() * 0.28})`;
+      sw.fillRect(rng() * 256, 0, 2 + rng() * 8, 512);
+    }
+    // Heavy horizontal concrete slab beams every 256px (visible passing floors!)
+    for (const by of [0, 256]) {
+      sw.fillStyle = '#2d3135';
+      sw.fillRect(0, by, 256, 26);
+      sw.fillStyle = '#090a0b';
+      sw.fillRect(0, by + 26, 256, 12);
+      sw.fillStyle = 'rgba(130, 138, 144, 0.25)';
+      sw.fillRect(0, by, 256, 3);
+    }
+  }
+  const shaftWallMap = track(toTexture(swC, 1, 2, true));
 
   // Dynamic 7-Segment Amber LED Display Texture
   const [ledCanvas, ledCtx] = makeCanvas(192, 96);
@@ -676,14 +909,12 @@ export function createProceduralTextures(): ProceduralTexturePack {
     ledCtx.fillStyle = '#0a0908';
     ledCtx.fillRect(0, 0, 192, 96);
 
-    // Subtle faint unlit 88 segments
     ledCtx.font = '700 68px ui-monospace, Menlo, monospace';
     ledCtx.textAlign = 'center';
     ledCtx.textBaseline = 'middle';
     ledCtx.fillStyle = 'rgba(72, 46, 20, 0.22)';
     ledCtx.fillText('88', 96, 51);
 
-    // Lit amber or crimson LED readout
     ledCtx.fillStyle = alert ? '#ef4444' : '#e6aa52';
     ledCtx.fillText(text, 96, 51);
     ledTexture.needsUpdate = true;
@@ -694,19 +925,17 @@ export function createProceduralTextures(): ProceduralTexturePack {
   const [envC, envCtx] = makeCanvas(128, 64);
   {
     const eg = envCtx.createLinearGradient(0, 0, 0, 64);
-    eg.addColorStop(0.0, '#c2d4cd'); // overhead fluorescent wash
+    eg.addColorStop(0.0, '#c2d4cd');
     eg.addColorStop(0.18, '#7d8e8a');
-    eg.addColorStop(0.45, '#464d4e'); // corridor concrete horizon
-    eg.addColorStop(0.55, '#584c3e'); // faint warm amber bounce
-    eg.addColorStop(1.0, '#1e2120'); // wet dark floor
+    eg.addColorStop(0.45, '#464d4e');
+    eg.addColorStop(0.55, '#584c3e');
+    eg.addColorStop(1.0, '#1e2120');
     envCtx.fillStyle = eg;
     envCtx.fillRect(0, 0, 128, 64);
 
-    // Overhead fluorescent tube highlight strips
     envCtx.fillStyle = 'rgba(240, 250, 246, 0.9)';
     envCtx.fillRect(20, 4, 24, 5);
     envCtx.fillRect(84, 4, 24, 5);
-    // Warm distant amber bulb dot
     envCtx.fillStyle = 'rgba(245, 175, 72, 0.8)';
     envCtx.fillRect(60, 26, 8, 6);
   }
@@ -723,11 +952,17 @@ export function createProceduralTextures(): ProceduralTexturePack {
     doorSteelMap,
     wetConcreteMap,
     wetConcreteRough,
+    wetConcreteBump,
     corridorWallMap,
+    corridorWallBump,
     apartmentWallMap,
     redCarpetMap,
     woodDoorMap,
     ceilingConcreteMap,
+    wiredGlassMap,
+    fabricBump,
+    contactShadowMap,
+    shaftWallMap,
     faces: {
       human: track(toTexture(hfM, 1, 1, true)),
       humanFemale: track(toTexture(hfF, 1, 1, true)),

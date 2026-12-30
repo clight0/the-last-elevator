@@ -5,7 +5,6 @@ import {
   HUMAN_LOOKS,
   MIMIC_TYPES,
   MONSTERS,
-  OVERT_MONSTER_TYPES,
   type BlackoutPulse,
   type CorridorActor,
   type FloorStop,
@@ -27,21 +26,21 @@ export interface DifficultyConfig {
 export const DIFFICULTY_CONFIG: Record<Difficulty, DifficultyConfig> = {
   easy: {
     label: 'Kolay',
-    monsterDurationMul: 1.32,
-    mimicTransformAt: 0.42,
-    chaseGapMs: 1400
+    monsterDurationMul: 1.12,
+    mimicTransformAt: 0.54,
+    chaseGapMs: 1080
   },
   medium: {
     label: 'Orta',
-    monsterDurationMul: 1.0,
-    mimicTransformAt: 0.56,
-    chaseGapMs: 960
+    monsterDurationMul: 0.86,
+    mimicTransformAt: 0.66,
+    chaseGapMs: 740
   },
   hard: {
     label: 'Zor',
-    monsterDurationMul: 0.78,
-    mimicTransformAt: 0.66,
-    chaseGapMs: 680
+    monsterDurationMul: 0.68,
+    mimicTransformAt: 0.75,
+    chaseGapMs: 490
   }
 };
 
@@ -186,25 +185,22 @@ export function generateRunStops(difficulty: Difficulty): FloorStop[] {
     'solo_human',
     'fake_chase_decoy',
     'ceiling_ambush',
+    'ceiling_ambush',
+    'door_ambush',
     'door_ambush',
     'blackout_ambush',
     'blackout_ambush',
     'shadow_ambush',
-    'mimic',
-    'monster',
-    'empty'
+    'mimic'
   ]);
 
   const mimicPool = shuffle(MIMIC_TYPES);
-  const overtPool = shuffle(
-    OVERT_MONSTER_TYPES.filter(
-      (m) => m !== 'three_faces' && m !== 'boilerman' && m !== 'back_bent' && m !== 'crawler'
-    )
-  );
   const blackoutPool = shuffle(BLACKOUT_MONSTER_TYPES);
   let mimicCursor = 0;
-  let overtCursor = 0;
   let blackoutCursor = 0;
+  let chaseVariant = 0;
+  let ceilingVariant = 0;
+  let doorVariant = 0;
   let lastTheme: HallwayTheme | null = 'concrete';
 
   const stops: FloorStop[] = [
@@ -217,7 +213,7 @@ export function generateRunStops(difficulty: Difficulty): FloorStop[] {
       scenario: 'solo_human',
       actors: [makeHumanActor('suit_man', 0, 3900, 0, 'walk')]
     },
-    // Fixed Stop 2 (45F): disguised mimic in beige business suit / suit (spiral or split-jaw)
+    // Fixed Stop 2 (45F): disguised SILENT mimic in beige business suit / suit
     {
       floor: 45,
       theme: 'concrete',
@@ -248,28 +244,27 @@ export function generateRunStops(difficulty: Difficulty): FloorStop[] {
 
     if (scenario === 'hidden_left_door') {
       const look = pick(HUMAN_LOOK_IDS);
-      actors.push(makeHumanActor(look, 1950, 3100, -0.32, 'left_door'));
+      actors.push(makeHumanActor(look, 1850, 2950, -0.32, 'left_door'));
     } else if (scenario === 'trio_humans') {
       const l1 = pick(HUMAN_LOOK_IDS.filter((l) => l !== 'elder_grandma'));
       const l2 = pick(HUMAN_LOOK_IDS.filter((l) => l !== 'elder_grandma' && l !== l1));
-      actors.push(makeHumanActor(l1, 0, 3100, -0.32, 'walk'));
-      actors.push(makeHumanActor(l2, 850, 3400, 0.32, 'walk'));
-      // Slower grandma trailing behind — closing right after #1 and #2 leaves #3 behind!
-      actors.push(makeHumanActor('elder_grandma', 1650, 4400, 0.0, 'walk'));
+      actors.push(makeHumanActor(l1, 0, 3000, -0.32, 'walk'));
+      actors.push(makeHumanActor(l2, 820, 3300, 0.32, 'walk'));
+      actors.push(makeHumanActor('elder_grandma', 1600, 4200, 0.0, 'walk'));
     } else if (scenario === 'pair_humans') {
       const l1 = pick(HUMAN_LOOK_IDS);
       const l2 = pick(HUMAN_LOOK_IDS.filter((l) => l !== l1));
-      actors.push(makeHumanActor(l1, 0, 3400, -0.26, 'walk'));
-      actors.push(makeHumanActor(l2, 950, 3900, 0.28, 'walk'));
+      actors.push(makeHumanActor(l1, 0, 3300, -0.26, 'walk'));
+      actors.push(makeHumanActor(l2, 900, 3800, 0.28, 'walk'));
     } else if (scenario === 'group_chase') {
       const l1 = pick(HUMAN_LOOK_IDS);
       const l2 = pick(HUMAN_LOOK_IDS.filter((l) => l !== l1));
       const chaser = pick(CHASE_MONSTER_TYPES);
-      const h2Delay = 750;
-      const h2Dur = 2850;
-      const mDelay = 1500;
-      const mDur = Math.max(1900, h2Delay + h2Dur + cfg.chaseGapMs - mDelay);
-      actors.push(makeHumanActor(l1, 0, 2600, -0.28, 'walk'));
+      const h2Delay = 700;
+      const h2Dur = 2700;
+      const mDelay = 1420;
+      const mDur = Math.max(1750, h2Delay + h2Dur + cfg.chaseGapMs - mDelay);
+      actors.push(makeHumanActor(l1, 0, 2500, -0.28, 'walk'));
       actors.push(makeHumanActor(l2, h2Delay, h2Dur, 0.26, 'walk'));
       actors.push(
         makeMonsterActor(chaser, 'suit_man', mDelay, cfg, {
@@ -283,35 +278,61 @@ export function generateRunStops(difficulty: Difficulty): FloorStop[] {
       const hLook = pick(HUMAN_LOOK_IDS);
       const mType = mimicPool[mimicCursor++ % mimicPool.length];
       const mLook = mType === 'veil_mimic' ? 'beige_suit_woman' : pick(HUMAN_LOOK_IDS);
-      actors.push(makeHumanActor(hLook, 0, 2900, -0.18, 'walk'));
-      // Infiltrator trails behind in normal clothes, morphs under the ceiling light!
+      actors.push(makeHumanActor(hLook, 0, 2800, -0.18, 'walk'));
+      // Silent infiltrator walks behind in normal clothes, morphs near doorway with ZERO audio cue!
       actors.push(
-        makeMonsterActor(mType, mLook, 1150, cfg, {
+        makeMonsterActor(mType, mLook, 1080, cfg, {
           spawnMode: 'walk',
           laneX: 0.24,
-          overrideDurationMs: 4100,
-          overrideTransformAt: Math.max(0.38, cfg.mimicTransformAt - 0.04)
+          overrideDurationMs: 3900,
+          overrideTransformAt: Math.min(0.8, cfg.mimicTransformAt)
         })
       );
     } else if (scenario === 'chase') {
       const runnerLook = pick(HUMAN_LOOK_IDS);
-      const monsterType = pick(CHASE_MONSTER_TYPES);
-      const runnerMs = 2850;
+      const variant = chaseVariant++;
+      const runnerMs = 2700;
       const chaseDelay = 720;
-      const monsterDuration = Math.max(1850, runnerMs + cfg.chaseGapMs - chaseDelay);
+      const monsterDuration = Math.max(1650, runnerMs + cfg.chaseGapMs - chaseDelay);
       actors.push(makeHumanActor(runnerLook, 0, runnerMs, -0.14, 'walk'));
-      actors.push(
-        makeMonsterActor(monsterType, 'suit_man', chaseDelay, cfg, {
-          spawnMode: monsterType === 'boilerman' ? 'ceiling_drop' : 'walk',
-          laneX: 0.16,
-          overrideDurationMs: monsterDuration,
-          fixedDuration: true
-        })
-      );
+
+      if (variant === 0) {
+        // #1: classic corridor sprint chase
+        actors.push(
+          makeMonsterActor(pick(CHASE_MONSTER_TYPES), 'suit_man', chaseDelay, cfg, {
+            spawnMode: 'walk',
+            laneX: 0.16,
+            overrideDurationMs: monsterDuration,
+            fixedDuration: true
+          })
+        );
+      } else if (variant === 1) {
+        // #2: chaser suddenly crashes straight from foreground ceiling behind the human!
+        actors.push(
+          makeMonsterActor('boilerman', 'worker_jacket', chaseDelay + 120, cfg, {
+            spawnMode: 'ceiling_drop',
+            laneX: 0.12,
+            overrideDurationMs: Math.max(1500, runnerMs + cfg.chaseGapMs - (chaseDelay + 120)),
+            fixedDuration: true
+          })
+        );
+      } else {
+        // #3: chaser smashes out of left or right side apartment door right behind the runner!
+        const side: SpawnMode = Math.random() < 0.5 ? 'right_door' : 'left_door';
+        const mType: MonsterType = side === 'right_door' ? 'three_faces' : 'runner';
+        actors.push(
+          makeMonsterActor(mType, 'suit_man', chaseDelay + 180, cfg, {
+            spawnMode: side,
+            laneX: side === 'right_door' ? 0.26 : -0.26,
+            overrideDurationMs: Math.max(1500, runnerMs + cfg.chaseGapMs - (chaseDelay + 180)),
+            fixedDuration: true
+          })
+        );
+      }
     } else if (scenario === 'solo_human') {
       const look = pick(HUMAN_LOOK_IDS);
       // Harmless nervous lamp flicker keeps player guessing!
-      blackouts = [{ triggerMs: 1100, durationMs: 220 }];
+      blackouts = [{ triggerMs: 1100, durationMs: 240 }];
       actors.push(makeHumanActor(look, 0, HUMAN_LOOKS[look].baseWalkMs, 0, 'walk'));
     } else if (scenario === 'fake_chase_decoy') {
       fastDoorOpen = true;
@@ -322,55 +343,75 @@ export function generateRunStops(difficulty: Difficulty): FloorStop[] {
         makeMonsterActor(decoyType, decoyLook, 0, cfg, {
           spawnMode: 'walk',
           laneX: -0.1,
-          overrideDurationMs: 3600,
-          overrideTransformAt: 0.46
+          overrideDurationMs: 3400,
+          overrideTransformAt: 0.62
         })
       );
       actors.push(
-        makeMonsterActor(chaser, 'suit_man', 650, cfg, {
+        makeMonsterActor(chaser, 'suit_man', 620, cfg, {
           spawnMode: 'walk',
           laneX: 0.22,
-          overrideDurationMs: 3900
+          overrideDurationMs: 3650
         })
       );
     } else if (scenario === 'ceiling_ambush') {
+      // Corridor looks ominously empty for 1.15–1.85s, then monster crashes down directly under spotlight!
       fastDoorOpen = true;
+      const variant = ceilingVariant++;
+      const delay = 1150 + Math.floor(Math.random() * 700);
+      const mType: MonsterType = variant === 0 ? 'boilerman' : (Math.random() < 0.5 ? 'back_bent' : 'crawler');
       actors.push(
-        makeMonsterActor('boilerman', 'worker_jacket', 900, cfg, {
+        makeMonsterActor(mType, 'worker_jacket', delay, cfg, {
           spawnMode: 'ceiling_drop',
-          laneX: 0
+          laneX: (Math.random() - 0.5) * 0.22,
+          overrideDurationMs: variant === 0 ? 1850 : 1950
         })
       );
     } else if (scenario === 'door_ambush') {
+      // Corridor looks empty for 1.1–1.9s, then monster bursts out of RIGHT or LEFT side apartment door!
       fastDoorOpen = true;
-      actors.push(
-        makeMonsterActor('three_faces', 'suit_man', 850, cfg, {
-          spawnMode: 'right_door',
-          laneX: 0.34
-        })
-      );
+      const variant = doorVariant++;
+      const delay = 1100 + Math.floor(Math.random() * 800);
+      if (variant === 0) {
+        actors.push(
+          makeMonsterActor('three_faces', 'suit_man', delay, cfg, {
+            spawnMode: 'right_door',
+            laneX: 0.3,
+            overrideDurationMs: 1700
+          })
+        );
+      } else {
+        // Forces intense focus when the LEFT door opens (could be hidden human survivor OR monster!)
+        actors.push(
+          makeMonsterActor(Math.random() < 0.55 ? 'runner' : 'zombie', 'suit_man', delay, cfg, {
+            spawnMode: 'left_door',
+            laneX: -0.3,
+            overrideDurationMs: 1750
+          })
+        );
+      }
     } else if (scenario === 'blackout_ambush') {
       fastDoorOpen = true;
       const mType = blackoutPool[blackoutCursor++ % blackoutPool.length];
       blackouts = [
-        { triggerMs: 750, durationMs: 280 },
-        { triggerMs: 1850, durationMs: 240 }
+        { triggerMs: 700, durationMs: 310 },
+        { triggerMs: 1750, durationMs: 280 }
       ];
       actors.push(
-        makeMonsterActor(mType, 'trench_woman', 760, cfg, {
+        makeMonsterActor(mType, 'trench_woman', 710, cfg, {
           spawnMode: 'blackout_spawn',
           laneX: 0,
-          startProgress: 0.36,
-          teleportJump: 0.26,
-          overrideDurationMs: 4600,
-          overrideTransformAt: 0.2
+          startProgress: 0.38,
+          teleportJump: 0.28,
+          overrideDurationMs: 4200,
+          overrideTransformAt: 0.24
         })
       );
     } else if (scenario === 'shadow_ambush') {
       fastDoorOpen = true;
       const mType: MonsterType = Math.random() < 0.5 ? 'back_bent' : 'crawler';
       actors.push(
-        makeMonsterActor(mType, 'suit_man', 700, cfg, {
+        makeMonsterActor(mType, 'suit_man', 750, cfg, {
           spawnMode: 'floor_uncurl',
           laneX: 0
         })
@@ -380,12 +421,7 @@ export function generateRunStops(difficulty: Difficulty): FloorStop[] {
       const mType = mimicPool[mimicCursor++ % mimicPool.length];
       const look = mType === 'veil_mimic' ? 'beige_suit_woman' : pick(HUMAN_LOOK_IDS);
       actors.push(makeMonsterActor(mType, look, 0, cfg));
-    } else if (scenario === 'monster') {
-      fastDoorOpen = true;
-      const mType = overtPool[overtCursor++ % overtPool.length];
-      actors.push(makeMonsterActor(mType, 'suit_man', 0, cfg));
     }
-    // 'empty' leaves actors = []
 
     stops.push({
       floor,

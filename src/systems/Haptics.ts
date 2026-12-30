@@ -41,7 +41,7 @@ export class Haptics {
 
   /** Strong vibration on error or jumpscare */
   public errorOrJumpscare(): void {
-    this.vibrate([120, 40, 180, 40, 260]);
+    this.vibrate([110, 35, 160, 35, 260]);
   }
 
   /** Monster pounding on shut wired glass */

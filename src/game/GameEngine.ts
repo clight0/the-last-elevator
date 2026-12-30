@@ -39,6 +39,8 @@ export interface ActiveActorState {
   progress: number; // 0..1
   dropHeight: number; // 1..0 for ceiling_drop
   uncurlFactor: number; // 0..1 for floor_uncurl
+  boardedTimer: number; // walk-in animation timer (>0 visible inside cab)
+  blockedTimer: number; // frantic glass-pounding timer (>0 visible outside glass)
   state: ActorRuntimeState;
   transformed: boolean;
   spawnSfxPlayed: boolean;
@@ -67,6 +69,8 @@ export interface EngineSnapshot {
   blackoutActive: boolean;
   lampFlickerLevel: number; // 0..1
   panelButtonPressed: number; // 0..1
+  cabinSettle: number; // spring bounce on brake stop (-1..1)
+  tensionLevel: number; // 0..1 drives music & shader vignette
   counterFlash: number;
   windowFaceTimer: number;
   shakeIntensity: number;
@@ -99,6 +103,7 @@ export class GameEngine {
   private missedFloors: number[] = [];
   private doorOpen = 0;
   private doorCracks = 0;
+  private closeElapsedMs = 0;
 
   private runtimeActors: ActiveActorState[] = [];
   private leftDoorOpen = 0;
@@ -111,6 +116,9 @@ export class GameEngine {
   private triggeredBlackoutIndices = new Set<number>();
   private lampFlickerLevel = 1;
   private panelButtonPressedTimer = 0;
+  private cabinSettleTimer = 0;
+  private threatVisible = false;
+  private tensionLevel = 0;
   private heartbeatCooldown = 0.8;
 
   private counterFlash = 0;
@@ -204,6 +212,7 @@ export class GameEngine {
     this.endingSubtitle = '';
     this.windowFaceTimer = 0;
     this.counterFlash = 0;
+    this.threatVisible = false;
 
     this.beginDescentToCurrentStop(50);
     this.saveActiveRun();
@@ -228,6 +237,7 @@ export class GameEngine {
     this.ending = null;
     this.windowFaceTimer = 0;
     this.counterFlash = 0;
+    this.threatVisible = false;
 
     const targetFloor = this.stops[this.currentStopIndex]?.floor ?? 48;
     const prevFloor = this.currentStopIndex > 0 ? this.stops[this.currentStopIndex - 1].floor : 50;
@@ -238,9 +248,12 @@ export class GameEngine {
   public returnToMenu(): void {
     this.audio.setHumActive(false);
     this.audio.setFluorescentBuzz(0);
+    this.audio.setHorrorMusicState(false, 0);
     this.phase = 'menu';
     this.shakeIntensity = 0;
     this.windowFaceTimer = 0;
+    this.threatVisible = false;
+    this.tensionLevel = 0;
     this.emit(true);
   }
 
@@ -258,6 +271,7 @@ export class GameEngine {
     this.phase = 'paused';
     this.audio.setHumActive(false);
     this.audio.setFluorescentBuzz(0);
+    this.audio.setHorrorMusicState(false, 0);
     this.audio.playUiClick();
     this.emit(true);
   }
@@ -267,6 +281,13 @@ export class GameEngine {
     this.phase = this.pausedFromPhase;
     this.audio.playUiClick();
     this.audio.setHumActive(this.phase === 'descending');
+    this.audio.setHorrorMusicState(
+      this.phase === 'descending' ||
+        this.phase === 'opening' ||
+        this.phase === 'open' ||
+        this.phase === 'closing',
+      this.tensionLevel
+    );
     this.emit(true);
   }
 
@@ -279,9 +300,9 @@ export class GameEngine {
   }
 
   /**
-   * Authentic single-button rule:
-   * - Clicking while still opening plays a futile dry switch click and presses the 3D button.
-   * - Only engages closing once doors are fully open ('open').
+   * Single-button rule:
+   * - Clicking while doors are still opening plays a futile dry switch click and depresses the 3D button.
+   * - Engages heavy closing cycle once doors are fully open ('open').
    */
   public closeDoor(): void {
     this.panelButtonPressedTimer = 0.16;
@@ -295,6 +316,7 @@ export class GameEngine {
     this.audio.playButtonPress();
     this.phase = 'closing';
     this.phaseElapsedMs = 0;
+    this.closeElapsedMs = 0;
     this.audio.setFluorescentBuzz(0);
     this.audio.playDoorClose();
     this.haptics.doorClose();
@@ -309,6 +331,7 @@ export class GameEngine {
     this.phase = 'descending';
     this.phaseElapsedMs = 0;
     this.openElapsedMs = 0;
+    this.closeElapsedMs = 0;
     this.doorOpen = 0;
     this.leftDoorOpen = 0;
     this.rightDoorOpen = 0;
@@ -317,6 +340,8 @@ export class GameEngine {
     this.triggeredBlackoutIndices.clear();
     this.lampFlickerLevel = 1;
     this.windowFaceTimer = 0;
+    this.threatVisible = false;
+    this.cabinSettleTimer = 0;
     this.heartbeatCooldown = 1.0;
     this.runtimeActors = [];
 
@@ -328,6 +353,8 @@ export class GameEngine {
           progress: actor.startProgress ?? 0,
           dropHeight: actor.spawnMode === 'ceiling_drop' ? 1 : 0,
           uncurlFactor: actor.spawnMode === 'floor_uncurl' ? 0 : 1,
+          boardedTimer: 0,
+          blockedTimer: 0,
           state: 'waiting',
           transformed: false,
           spawnSfxPlayed: false,
@@ -349,11 +376,12 @@ export class GameEngine {
     this.breachMonster = monsterType;
     this.blackoutActive = false;
     this.lampFlickerLevel = 1;
-    this.shakeIntensity = 22;
+    this.shakeIntensity = 36;
     this.endingFloor = this.stops[this.currentStopIndex]?.floor ?? this.displayFloor;
     this.audio.setHumActive(false);
     this.audio.setFluorescentBuzz(0);
-    this.audio.playDreadConfrontation();
+    this.audio.setHorrorMusicState(false, 0);
+    this.audio.playJumpscareScream();
     this.haptics.errorOrJumpscare();
     this.storage.clearActiveRun();
     this.emit(true);
@@ -364,6 +392,7 @@ export class GameEngine {
     this.phase = 'ended';
     this.shakeIntensity = 0;
     this.audio.setFluorescentBuzz(0);
+    this.audio.setHorrorMusicState(false, 0);
 
     if (!this.profile.endingsUnlocked.includes(kind)) {
       this.profile.endingsUnlocked.push(kind);
@@ -426,7 +455,6 @@ export class GameEngine {
 
       if (this.blackoutActive && activePulseIdx >= 0 && !this.triggeredBlackoutIndices.has(activePulseIdx)) {
         this.triggeredBlackoutIndices.add(activePulseIdx);
-        // On 2nd blackout pulse, blackout_spawn monsters terrifyingly teleport closer!
         if (activePulseIdx >= 1) {
           for (const item of this.runtimeActors) {
             if (
@@ -437,7 +465,7 @@ export class GameEngine {
             ) {
               item.teleportedOnce = true;
               item.progress = Math.min(0.84, item.progress + item.actor.teleportJumpOnSecondBlackout);
-              this.shakeIntensity = Math.max(this.shakeIntensity, 4.5);
+              this.shakeIntensity = Math.max(this.shakeIntensity, 5.5);
             }
           }
         }
@@ -445,11 +473,10 @@ export class GameEngine {
     }
 
     if (this.blackoutActive) {
-      this.lampFlickerLevel = 0.04;
+      this.lampFlickerLevel = 0.03;
     } else {
-      // Subtle ambient fluorescent hum/sputter
       const wave = Math.sin(this.openElapsedMs * 0.025) * Math.sin(this.openElapsedMs * 0.008);
-      this.lampFlickerLevel = wave > 0.88 ? 0.58 : 0.94 + Math.sin(this.openElapsedMs * 0.06) * 0.06;
+      this.lampFlickerLevel = wave > 0.86 ? 0.50 : 0.94 + Math.sin(this.openElapsedMs * 0.06) * 0.06;
     }
     this.audio.setFluorescentBuzz(this.blackoutActive ? 0.1 : this.lampFlickerLevel);
   }
@@ -468,15 +495,15 @@ export class GameEngine {
           item.state = 'approaching';
           if (!item.spawnSfxPlayed) {
             item.spawnSfxPlayed = true;
-            if (a.spawnMode === 'right_door') {
+            if (a.spawnMode === 'right_door' || (a.spawnMode === 'left_door' && a.role === 'monster')) {
               this.audio.playDoorBreachSmash();
               this.haptics.anomalyDetected();
-              this.shakeIntensity = Math.max(this.shakeIntensity, 12);
+              this.shakeIntensity = Math.max(this.shakeIntensity, 14);
             } else if (a.spawnMode === 'left_door') {
               this.audio.playSideDoorCreak();
             } else if (a.spawnMode === 'ceiling_drop') {
               this.audio.playCeilingCrash();
-              this.shakeIntensity = Math.max(this.shakeIntensity, 14);
+              this.shakeIntensity = Math.max(this.shakeIntensity, 16);
             }
             if (a.monsterType === 'boilerman') {
               this.audio.playChainsawRev();
@@ -490,25 +517,33 @@ export class GameEngine {
       if (item.state !== 'approaching') continue;
 
       if (a.spawnMode === 'left_door') {
-        this.leftDoorOpen = Math.min(1, this.leftDoorOpen + dtMs / 260);
+        this.leftDoorOpen = Math.min(1, this.leftDoorOpen + dtMs / (a.role === 'monster' ? 140 : 260));
       } else if (a.spawnMode === 'right_door') {
-        this.rightDoorOpen = Math.min(1, this.rightDoorOpen + dtMs / 150);
+        this.rightDoorOpen = Math.min(1, this.rightDoorOpen + dtMs / 140);
       }
 
       if (a.role === 'monster' && (a.transformAt === 0 || item.transformed)) {
         threatVisible = true;
       }
 
-      const advance = dtMs / a.durationMs;
-      item.progress = Math.min(1, item.progress + advance);
+      // Non-linear biomechanical movement cadence + silent threat rush acceleration
+      let speedMul = 1.0;
+      if (a.role === 'human') {
+        speedMul = 1.0 + Math.sin(item.progress * 22) * 0.08;
+      } else if (a.transformAt > 0 && item.transformed) {
+        speedMul = 1.22; // morphed mimics quietly lunge faster!
+      } else if (a.transformAt === 0 && item.progress > 0.55) {
+        speedMul = 1.18;
+      }
+      item.progress = Math.min(1, item.progress + (dtMs / a.durationMs) * speedMul);
 
-      // Ceiling drop height (falls rapidly from y=3.2m to floor over initial 22% of progress)
+      // Ceiling drop plunges directly down under the foreground spotlight
       if (a.spawnMode === 'ceiling_drop') {
-        const dropFrac = Math.min(1, item.progress / 0.22);
+        const dropFrac = Math.min(1, item.progress / 0.24);
         item.dropHeight = Math.max(0, 1 - dropFrac * dropFrac);
         if (item.dropHeight <= 0.01 && !item.landedSfxPlayed) {
           item.landedSfxPlayed = true;
-          this.shakeIntensity = Math.max(this.shakeIntensity, 16);
+          this.shakeIntensity = Math.max(this.shakeIntensity, 18);
           this.haptics.doorPound();
         }
       }
@@ -518,13 +553,11 @@ export class GameEngine {
         item.uncurlFactor = Math.min(1, item.progress / 0.28);
       }
 
-      // Mimic transformation mid-approach
+      // Mimic transformation mid-approach: 100% SILENT (no SFX, no haptic, no shake!)
+      // Demands total visual focus from the player to spot the changing face & posture.
       if (a.role === 'monster' && a.transformAt > 0 && !item.transformed && item.progress >= a.transformAt) {
         item.transformed = true;
         threatVisible = true;
-        this.audio.playNeckSnap();
-        this.haptics.anomalyDetected();
-        this.shakeIntensity = Math.max(this.shakeIntensity, 6.5);
       }
 
       // Spatial wet footsteps
@@ -546,6 +579,7 @@ export class GameEngine {
         if (a.role === 'human') {
           if (this.doorOpen > 0.28) {
             item.state = 'boarded';
+            item.boardedTimer = 0.68;
             this.rescuedCount = Math.min(15, this.rescuedCount + 1);
             this.counterFlash = 1.0;
             this.audio.playBoardStep();
@@ -561,9 +595,10 @@ export class GameEngine {
             return;
           } else {
             item.state = 'blocked';
+            item.blockedTimer = 1.35;
             this.audio.playDoorPound();
             this.haptics.doorPound();
-            this.shakeIntensity = Math.max(this.shakeIntensity, 14);
+            this.shakeIntensity = Math.max(this.shakeIntensity, 16);
             this.doorCracks = Math.min(4, this.doorCracks + 1);
             this.windowFaceTimer = 1.05;
           }
@@ -571,32 +606,49 @@ export class GameEngine {
       }
     }
 
-    // Heartbeat tension pulses when monster/threat is active or on deep floors
-    if (threatVisible || this.displayFloor <= 16) {
+    this.threatVisible = threatVisible;
+
+    if (threatVisible || this.displayFloor <= 18) {
       this.heartbeatCooldown -= dtMs / 1000;
       if (this.heartbeatCooldown <= 0) {
         this.audio.playHeartbeatPulse(threatVisible);
-        this.heartbeatCooldown = threatVisible ? 0.68 : 1.55;
+        this.heartbeatCooldown = threatVisible ? 0.62 : 1.45;
       }
     }
   }
 
   public tick(dtSeconds: number): void {
     const dtMs = Math.min(50, dtSeconds * 1000);
-    this.shakeIntensity = Math.max(0, this.shakeIntensity - dtSeconds * 32);
+    this.shakeIntensity = Math.max(0, this.shakeIntensity - dtSeconds * 34);
     this.counterFlash = Math.max(0, this.counterFlash - dtSeconds * 2.2);
     this.windowFaceTimer = Math.max(0, this.windowFaceTimer - dtSeconds);
     this.panelButtonPressedTimer = Math.max(0, this.panelButtonPressedTimer - dtSeconds);
+    this.cabinSettleTimer = Math.max(0, this.cabinSettleTimer - dtSeconds);
+
+    for (const item of this.runtimeActors) {
+      if (item.boardedTimer > 0) item.boardedTimer = Math.max(0, item.boardedTimer - dtSeconds);
+      if (item.blockedTimer > 0) item.blockedTimer = Math.max(0, item.blockedTimer - dtSeconds);
+    }
 
     if (this.phase === 'menu' || this.phase === 'paused' || this.phase === 'ended') {
       return;
     }
 
+    // Update live tension & drive continuous procedural horror music
+    const depthTension = Math.max(0, Math.min(1, (50 - this.displayFloor) / 49));
+    this.tensionLevel = Math.min(1, depthTension * 0.55 + (this.threatVisible ? 0.45 : 0));
+    const musicActive =
+      this.phase === 'descending' ||
+      this.phase === 'opening' ||
+      this.phase === 'open' ||
+      this.phase === 'closing';
+    this.audio.setHorrorMusicState(musicActive, this.tensionLevel);
+
     this.phaseElapsedMs += dtMs;
 
     if (this.phase === 'descending') {
       const targetFloor = this.goingToLobby ? 1 : (this.stops[this.currentStopIndex]?.floor ?? 2);
-      const descendDuration = this.goingToLobby ? 1200 : 980;
+      const descendDuration = this.goingToLobby ? 1200 : 1040;
       const t = Math.min(1, this.phaseElapsedMs / descendDuration);
       this.displayFloor = Math.round(this.fromFloor + (targetFloor - this.fromFloor) * t);
       if (this.displayFloor !== this.lastDescendFloorShown) {
@@ -606,6 +658,7 @@ export class GameEngine {
 
       if (t >= 1) {
         this.displayFloor = targetFloor;
+        this.cabinSettleTimer = 0.45;
         const fast = !this.goingToLobby && Boolean(this.stops[this.currentStopIndex]?.fastDoorOpen);
         this.audio.setHumActive(false);
         this.audio.playDing();
@@ -619,12 +672,13 @@ export class GameEngine {
 
     if (this.phase === 'opening') {
       const fast = !this.goingToLobby && Boolean(this.stops[this.currentStopIndex]?.fastDoorOpen);
-      const openDur = fast ? 430 : 660;
+      const openDur = fast ? 400 : 620;
       this.doorOpen = Math.min(1, this.phaseElapsedMs / openDur);
       if (this.doorOpen >= 1) {
         if (this.goingToLobby) {
           this.phase = 'lobby_exit';
           this.phaseElapsedMs = 0;
+          this.audio.setHorrorMusicState(false, 0);
           this.storage.clearActiveRun();
         } else {
           this.phase = 'open';
@@ -642,11 +696,16 @@ export class GameEngine {
     }
 
     if (this.phase === 'closing') {
-      this.doorOpen = Math.max(0, this.doorOpen - dtSeconds * 2.55);
+      // Heavy mechanical steel door closing curve (~470ms with ramp-up inertia)
+      this.closeElapsedMs += dtMs;
+      const u = Math.min(1, this.closeElapsedMs / 470);
+      const easedClose = u * u * (1.25 - 0.25 * u);
+      this.doorOpen = Math.max(0, 1 - easedClose);
       this.updateActors(dtMs);
       if (this.phase !== 'closing') return;
 
       if (this.doorOpen <= 0) {
+        this.shakeIntensity = Math.max(this.shakeIntensity, 4.5);
         const currentStop = this.stops[this.currentStopIndex];
         if (currentStop) {
           const leftHuman = this.runtimeActors.some(
@@ -671,7 +730,7 @@ export class GameEngine {
     }
 
     if (this.phase === 'breach') {
-      if (this.phaseElapsedMs >= 1550) {
+      if (this.phaseElapsedMs >= 1450) {
         this.recordEnding('bad');
       }
       return;
@@ -688,6 +747,11 @@ export class GameEngine {
     const theme: HallwayTheme = this.goingToLobby
       ? 'concrete'
       : (this.stops[this.currentStopIndex]?.theme ?? 'concrete');
+
+    const settlePhase = 1 - Math.min(1, this.cabinSettleTimer / 0.45);
+    const cabinSettle = this.cabinSettleTimer > 0
+      ? Math.sin(settlePhase * Math.PI * 3.5) * (1 - settlePhase)
+      : 0;
 
     return {
       phase: this.phase,
@@ -709,11 +773,13 @@ export class GameEngine {
       blackoutActive: this.blackoutActive,
       lampFlickerLevel: this.lampFlickerLevel,
       panelButtonPressed: this.panelButtonPressedTimer > 0 ? Math.min(1, this.panelButtonPressedTimer / 0.16) : 0,
+      cabinSettle,
+      tensionLevel: this.tensionLevel,
       counterFlash: this.counterFlash,
       windowFaceTimer: this.windowFaceTimer,
       shakeIntensity: this.shakeIntensity,
       breachMonster: this.breachMonster,
-      breachProgress: Math.min(1, this.phaseElapsedMs / 1550),
+      breachProgress: Math.min(1, this.phaseElapsedMs / 1450),
       lobbyProgress: Math.min(1, this.phaseElapsedMs / 2200),
       ending: this.ending,
       endingTitle: this.endingTitle,
