@@ -40,6 +40,14 @@ export class PwaInstall {
     return standaloneQuery || iosStandalone;
   }
 
+  public isNativeApp(): boolean {
+    try {
+      return Capacitor.isNativePlatform();
+    } catch {
+      return false;
+    }
+  }
+
   public isIosManualInstall(): boolean {
     if (this.installed || this.deferredPrompt) return false;
     if (typeof navigator === 'undefined') return false;

@@ -317,6 +317,17 @@ export class UIController {
   private refreshInstallButton(): void {
     const btn = this.el('btn-pwa-install');
     btn.classList.toggle('is-hidden', !this.pwaInstall.canShowInstallButton());
+
+    const apkLink = document.getElementById('link-apk-download');
+    if (apkLink) {
+      let isNative = false;
+      try {
+        isNative = this.pwaInstall.isNativeApp();
+      } catch {
+        isNative = false;
+      }
+      apkLink.classList.toggle('is-hidden', isNative);
+    }
   }
 
   private refreshMenuStats(): void {

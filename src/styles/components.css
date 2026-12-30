@@ -814,6 +814,30 @@
   display: none;
 }
 
+.apk-download-link {
+  align-self: center;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-steel);
+  color: var(--accent-cold);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.apk-download-link:active {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.apk-download-link.is-hidden {
+  display: none;
+}
+
 /* Modal dialog */
 .modal-backdrop {
   position: absolute;

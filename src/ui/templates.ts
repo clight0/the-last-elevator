@@ -206,6 +206,16 @@ export function renderAppShell(): string {
           <button type="button" class="secondary-btn" id="btn-menu-sound">Ses: Açık</button>
           <button type="button" class="secondary-btn" id="btn-menu-haptics">Titreşim: Açık</button>
         </div>
+        <a
+          class="apk-download-link"
+          id="link-apk-download"
+          href="https://github.com/clight0/the-last-elevator/releases/latest"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span aria-hidden="true">⬇️</span>
+          <span>Android APK İndir</span>
+        </a>
       </div>
     </div>
 

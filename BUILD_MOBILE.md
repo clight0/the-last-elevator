@@ -37,15 +37,37 @@ Android Studio açılıp Gradle senkronizasyonu tamamlandıktan sonra:
 2. İşlem bittiğinde sağ altta çıkan **locate** bağlantısına tıklayarak APK'ya ulaşın.
 3. Çıktı yolu: `android/app/build/outputs/apk/debug/app-debug.apk`
 
-## 3. Android Studio ile İmzalı Release APK Alma
+## 3. Sabit İmza (Persistent Keystore) ile Release APK Alma
 
-1. Üst menüden **Build > Generate Signed Bundle / APK...** seçin.
-2. **APK** seçeneğini işaretleyip **Next** deyin.
-3. Yeni bir keystore oluşturun (**Create new...**) veya mevcut `.jks` / `.keystore` dosyanızı seçin; şifre ve alias bilgilerini girin.
-4. Build Variant olarak **release** seçip **Finish** / **Create** deyin.
-5. Çıktı yolu: `android/app/build/outputs/apk/release/app-release.apk`
+Bu projede tüm sürümlerin aynı imzayla çıkması (veri kaybı olmadan üzerine güncelleme yapılabilmesi) için `android/app/build.gradle` dosyası **sabit imza** okuyacak şekilde yapılandırılmıştır.
 
-> ⚠️ Keystore dosyanızı (`.jks`) ve şifrelerinizi güvenli bir yerde saklayın; git deposuna eklemeyin (`.gitignore` içinde hariç tutulmuştur).
+### Yerel İmzalama (`android/keystore.properties`)
+
+1. `android/keystore.properties.example` dosyasını `android/keystore.properties` olarak kopyalayın.
+2. Keystore dosyanızı `android/app/the-last-elevator-release.jks` konumuna koyun ve şifreleri `android/keystore.properties` içine yazın.
+3. Terminalden imzalı release APK derleyin:
+
+```bash
+cd android
+./gradlew assembleRelease
+```
+
+(Windows PowerShell için `.\gradlew.bat assembleRelease`)
+
+Çıktı yolu: `android/app/build/outputs/apk/release/app-release.apk`
+
+> ⚠️ Keystore dosyanızı (`.jks`) ve `keystore.properties` dosyasını güvenli bir yerde yedekleyin; ikisi de `.gitignore` içindedir ve asla git deposuna eklenmemelidir.
+
+### GitHub Actions ile Otomatik İmzalı Release
+
+`.github/workflows/build-apk.yml` iş akışı `v*` etiketi (ör. `v1.0.1`) pushlandığında APK'yı otomatik derler, sabit anahtarla imzalar ve **Releases** sayfasına yükler.
+
+GitHub deponuzda **Settings > Secrets and variables > Actions** altında şu 4 secret tanımlanmalıdır:
+
+- `KEYSTORE_BASE64`: `base64 -w 0 android/app/the-last-elevator-release.jks` çıktısı
+- `KEYSTORE_PASSWORD`: keystore şifresi
+- `KEY_ALIAS`: `the-last-elevator`
+- `KEY_PASSWORD`: anahtar şifresi
 
 ## 4. Alternatif: Komut Satırından Debug APK
 
@@ -66,4 +88,5 @@ APK dosyası `android/app/build/outputs/apk/debug/app-debug.apk` konumunda oluş
 - **Tam Ekran (Immersive Mode):** `WindowInsetsControllerCompat` ile durum ve navigasyon çubukları gizlenir; çentikli ekranlar için `shortEdges` etkindir (`MainActivity.java`, `values-v28/styles.xml`).
 - **Geri Tuşu Davranışı:** `@capacitor/app` ile fiziksel/sanal Geri tuşu önce açık panelleri kapatır, oyun içindeyse Duraklat menüsünü açar, ana menüdeyse çıkış onayı ister.
 - **Titreşim İzni:** `android.permission.VIBRATE` eklendi (`AndroidManifest.xml`).
+- **Sabit İmza SHA-256:** `59:C7:FA:F4:E7:3B:C4:BB:02:90:62:48:5C:76:B8:FA:00:A4:1B:E4:D6:DC:AC:95:DE:D4:73:23:3A:79:41:51`
 - **PWA / Çevrimdışı:** `manifest.json` (`standalone`, `portrait`) ve `sw.js` (`tle-cache-v1`) ile web üzerinden de telefona kurulup çevrimdışı oynanabilir.
