@@ -1,14 +1,21 @@
 import { formatFloorWithF } from '../game/FloorGenerator';
 import type { EngineSnapshot, GameEngine } from '../game/GameEngine';
 import { DecisionGuard } from '../input/DecisionGuard';
+import type { AnnouncementMessage } from '../services/announcements';
 import type { CapacitorBridge } from '../systems/CapacitorBridge';
 import type { PwaInstall } from '../systems/PwaInstall';
 import type { Difficulty } from '../systems/Storage';
+import { ICONS } from './icons';
+
+export interface UIControllerCallbacks {
+  onOpenBoard?: () => void;
+}
 
 export class UIController {
   private readonly engine: GameEngine;
   private readonly pwaInstall: PwaInstall;
   private readonly bridge: CapacitorBridge;
+  private readonly callbacks: UIControllerCallbacks;
   private readonly guard = new DecisionGuard(320);
 
   private selectedDifficulty: Difficulty = 'medium';
@@ -20,10 +27,16 @@ export class UIController {
     return node as T;
   }
 
-  constructor(engine: GameEngine, pwaInstall: PwaInstall, bridge: CapacitorBridge) {
+  constructor(
+    engine: GameEngine,
+    pwaInstall: PwaInstall,
+    bridge: CapacitorBridge,
+    callbacks: UIControllerCallbacks = {}
+  ) {
     this.engine = engine;
     this.pwaInstall = pwaInstall;
     this.bridge = bridge;
+    this.callbacks = callbacks;
     this.selectedDifficulty = this.engine.getDifficulty();
 
     this.bindEvents();
@@ -32,6 +45,39 @@ export class UIController {
     this.refreshInstallButton();
     this.refreshDifficultyButtons();
     this.refreshMenuStats();
+  }
+
+  public updateBoardUI({
+    unreadCount = 0,
+    latestMessage = null,
+    latestApkUrl = null,
+  }: {
+    unreadCount?: number;
+    latestMessage?: AnnouncementMessage | null;
+    latestApkUrl?: string | null;
+  }): void {
+    const stripText = document.getElementById('menu-board-strip-text');
+    if (stripText) {
+      stripText.textContent = latestMessage?.title
+        ? latestMessage.title
+        : 'Mesaj Panosu · Admin duyuruları';
+    }
+    const stripDot = document.getElementById('menu-board-new-dot');
+    if (stripDot) {
+      stripDot.classList.toggle('is-hidden', unreadCount <= 0);
+      if (unreadCount > 0) {
+        stripDot.textContent = unreadCount > 9 ? '9+' : 'Yeni';
+      }
+    }
+    const stripIcon = document.getElementById('menu-board-strip-icon');
+    if (stripIcon) {
+      stripIcon.innerHTML = latestMessage?.pinned ? ICONS.pin : ICONS.megaphone;
+    }
+
+    const apkLink = document.getElementById('link-apk-download') as HTMLAnchorElement | null;
+    if (apkLink && latestApkUrl) {
+      apkLink.href = latestApkUrl;
+    }
   }
 
   private refreshDifficultyButtons(): void {
@@ -60,6 +106,9 @@ export class UIController {
 
     this.el('btn-menu-howto').addEventListener('click', () => {
       this.el('modal-howto').classList.remove('is-hidden');
+    });
+    document.getElementById('menu-board-strip')?.addEventListener('click', () => {
+      this.callbacks.onOpenBoard?.();
     });
     this.el('btn-howto-close').addEventListener('click', () => {
       this.el('modal-howto').classList.add('is-hidden');
@@ -139,6 +188,23 @@ export class UIController {
 
   private bindBackBehavior(): void {
     this.bridge.bindBackButton(() => {
+      const updateModal = document.getElementById('update-modal-backdrop');
+      if (updateModal) {
+        if (!updateModal.classList.contains('update-modal-forced')) {
+          updateModal.remove();
+        }
+        return;
+      }
+      const adminPopup = document.getElementById('admin-popup-backdrop');
+      if (adminPopup) {
+        adminPopup.remove();
+        return;
+      }
+      const boardModal = document.getElementById('message-board-backdrop');
+      if (boardModal) {
+        boardModal.remove();
+        return;
+      }
       if (!this.el('modal-ios').classList.contains('is-hidden')) {
         this.el('modal-ios').classList.add('is-hidden');
         return;
@@ -194,6 +260,15 @@ export class UIController {
     const profile = this.engine.getProfile();
     this.el('menu-best-rescued').textContent = `${profile.bestRescued} / 15`;
     this.el('menu-endings-count').textContent = `${profile.endingsUnlocked.length} / 3`;
+
+    const bestBar = document.getElementById('menu-best-bar');
+    if (bestBar) {
+      bestBar.style.width = `${Math.min(100, Math.round((profile.bestRescued / 15) * 100))}%`;
+    }
+    const endingsBar = document.getElementById('menu-endings-bar');
+    if (endingsBar) {
+      endingsBar.style.width = `${Math.min(100, Math.round((profile.endingsUnlocked.length / 3) * 100))}%`;
+    }
 
     const soundLabel = `Ses: ${profile.settings.muted ? 'Kapalı' : 'Açık'}`;
     const hapticsLabel = `Titreşim: ${profile.settings.haptics ? 'Açık' : 'Kapalı'}`;

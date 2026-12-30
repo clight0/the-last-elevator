@@ -62,6 +62,8 @@ export interface ProceduralTexturePack {
   ledCanvas: HTMLCanvasElement;
   ledTexture: THREE.CanvasTexture;
   envTexture: THREE.CanvasTexture;
+  lightHaloMap: THREE.CanvasTexture;
+  mistPuffMap: THREE.CanvasTexture;
   updateLed: (text: string, alert?: boolean) => void;
   dispose: () => void;
 }
@@ -944,6 +946,55 @@ export function createProceduralTextures(): ProceduralTexturePack {
   envTexture.wrapS = THREE.RepeatWrapping;
   envTexture.wrapT = THREE.ClampToEdgeWrapping;
 
+  // 12. Soft Radial Light Halo (additive glow around light fixtures & indicator LEDs)
+  const [haloC, haloCtx] = makeCanvas(128, 128);
+  {
+    const g = haloCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+    g.addColorStop(0.14, 'rgba(255, 255, 255, 0.72)');
+    g.addColorStop(0.36, 'rgba(255, 255, 255, 0.24)');
+    g.addColorStop(0.68, 'rgba(255, 255, 255, 0.045)');
+    g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    haloCtx.fillStyle = g;
+    haloCtx.fillRect(0, 0, 128, 128);
+  }
+  const lightHaloMap = track(toTexture(haloC, 1, 1, true));
+  lightHaloMap.wrapS = THREE.ClampToEdgeWrapping;
+  lightHaloMap.wrapT = THREE.ClampToEdgeWrapping;
+
+  // 13. Soft Atmospheric Mist Puff (seamless borderless cloud for drifting corridor haze planes)
+  const [mistC, mistCtx] = makeCanvas(256, 256);
+  {
+    const rng = seededRand(909);
+    mistCtx.clearRect(0, 0, 256, 256);
+    for (let i = 0; i < 18; i++) {
+      const cx = 64 + rng() * 128;
+      const cy = 64 + rng() * 128;
+      const r = 38 + rng() * 54;
+      const alpha = 0.09 + rng() * 0.09;
+      const mg = mistCtx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r);
+      mg.addColorStop(0, `rgba(215, 226, 224, ${alpha})`);
+      mg.addColorStop(0.55, `rgba(182, 198, 196, ${alpha * 0.45})`);
+      mg.addColorStop(1, 'rgba(182, 198, 196, 0)');
+      mistCtx.fillStyle = mg;
+      mistCtx.beginPath();
+      mistCtx.arc(cx, cy, r, 0, Math.PI * 2);
+      mistCtx.fill();
+    }
+    // Enforce smooth zero-alpha border fade so plane edges are never visible
+    mistCtx.globalCompositeOperation = 'destination-in';
+    const mask = mistCtx.createRadialGradient(128, 128, 28, 128, 128, 124);
+    mask.addColorStop(0, 'rgba(255,255,255,1)');
+    mask.addColorStop(0.65, 'rgba(255,255,255,0.65)');
+    mask.addColorStop(1, 'rgba(255,255,255,0)');
+    mistCtx.fillStyle = mask;
+    mistCtx.fillRect(0, 0, 256, 256);
+    mistCtx.globalCompositeOperation = 'source-over';
+  }
+  const mistPuffMap = track(toTexture(mistC, 1, 1, true));
+  mistPuffMap.wrapS = THREE.ClampToEdgeWrapping;
+  mistPuffMap.wrapT = THREE.ClampToEdgeWrapping;
+
   return {
     peelingWallMap,
     peelingWallBump,
@@ -977,6 +1028,8 @@ export function createProceduralTextures(): ProceduralTexturePack {
     ledCanvas,
     ledTexture,
     envTexture,
+    lightHaloMap,
+    mistPuffMap,
     updateLed,
     dispose: () => {
       for (const tex of created) tex.dispose();

@@ -395,6 +395,14 @@ export function buildActorRig(actor: CorridorActor, tex: ProceduralTexturePack):
     spine.add(wingsL, wingsR);
   }
 
+  // Enable realistic self- and floor-cast shadows on all opaque actor meshes
+  body.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+
   return {
     root,
     body,

@@ -495,11 +495,11 @@ export class GameEngine {
           item.state = 'approaching';
           if (!item.spawnSfxPlayed) {
             item.spawnSfxPlayed = true;
-            if (a.spawnMode === 'right_door' || (a.spawnMode === 'left_door' && a.role === 'monster')) {
+            if ((a.spawnMode === 'right_door' || a.spawnMode === 'left_door') && a.role === 'monster') {
               this.audio.playDoorBreachSmash();
               this.haptics.anomalyDetected();
               this.shakeIntensity = Math.max(this.shakeIntensity, 14);
-            } else if (a.spawnMode === 'left_door') {
+            } else if (a.spawnMode === 'left_door' || a.spawnMode === 'right_door') {
               this.audio.playSideDoorCreak();
             } else if (a.spawnMode === 'ceiling_drop') {
               this.audio.playCeilingCrash();
@@ -519,7 +519,7 @@ export class GameEngine {
       if (a.spawnMode === 'left_door') {
         this.leftDoorOpen = Math.min(1, this.leftDoorOpen + dtMs / (a.role === 'monster' ? 140 : 260));
       } else if (a.spawnMode === 'right_door') {
-        this.rightDoorOpen = Math.min(1, this.rightDoorOpen + dtMs / 140);
+        this.rightDoorOpen = Math.min(1, this.rightDoorOpen + dtMs / (a.role === 'monster' ? 140 : 260));
       }
 
       if (a.role === 'monster' && (a.transformAt === 0 || item.transformed)) {

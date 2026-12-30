@@ -31,8 +31,15 @@
   --accent-uv-bg: #0f2537;
 
   /* Typography */
+  --font-display: 'Cinzel', Georgia, 'Times New Roman', serif;
   --font-sans: 'Space Grotesk', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Industrial brass/steel panel treatments & glows */
+  --glow-brass: rgba(227, 185, 93, 0.36);
+  --glow-crimson: rgba(239, 68, 68, 0.42);
+  --metal-plate: linear-gradient(165deg, rgba(24, 28, 35, 0.88) 0%, rgba(12, 14, 18, 0.94) 55%, rgba(9, 10, 14, 0.96) 100%);
+  --metal-bevel: inset 0 1px 0 rgba(255, 240, 200, 0.10), inset 0 -1px 0 rgba(0, 0, 0, 0.65);
 
   /* Radii & Spacing */
   --radius-sm: 8px;

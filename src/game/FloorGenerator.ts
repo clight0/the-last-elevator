@@ -5,6 +5,7 @@ import {
   HUMAN_LOOKS,
   MIMIC_TYPES,
   MONSTERS,
+  OVERT_MONSTER_TYPES,
   type BlackoutPulse,
   type CorridorActor,
   type FloorStop,
@@ -44,19 +45,72 @@ export const DIFFICULTY_CONFIG: Record<Difficulty, DifficultyConfig> = {
   }
 };
 
-const HIDDEN_FLOOR_CANDIDATES = [40, 35, 29, 23, 17, 11, 5];
+const PURE_MONSTER_SCENARIOS = new Set<ScenarioKind>([
+  'mimic',
+  'fake_chase_decoy',
+  'ceiling_ambush',
+  'door_ambush',
+  'blackout_ambush',
+  'shadow_ambush',
+  'monster'
+]);
+
+const CORRIDOR_MONSTER_POOL: MonsterType[] = OVERT_MONSTER_TYPES.filter(
+  (t) => t !== 'three_faces' && t !== 'boilerman'
+);
+
+const RANDOM_BUF = new Uint32Array(1);
+
+function randFloat(): number {
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(RANDOM_BUF);
+    return RANDOM_BUF[0] / 0x100000000;
+  }
+  return Math.random();
+}
+
+function randInt(min: number, max: number): number {
+  const lo = Math.ceil(min);
+  const hi = Math.floor(max);
+  if (hi <= lo) return lo;
+  return lo + Math.floor(randFloat() * (hi - lo + 1));
+}
+
+function randRange(min: number, max: number): number {
+  return min + randFloat() * (max - min);
+}
 
 function pick<T>(arr: readonly T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)];
+  return arr[Math.floor(randFloat() * arr.length)];
+}
+
+function pickWeighted<T>(entries: ReadonlyArray<readonly [T, number]>): T {
+  let total = 0;
+  for (const [, weight] of entries) total += weight;
+  let roll = randFloat() * total;
+  for (const [value, weight] of entries) {
+    roll -= weight;
+    if (roll <= 0) return value;
+  }
+  return entries[entries.length - 1][0];
 }
 
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(randFloat() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
+}
+
+function jitterMs(base: number, pct = 0.12): number {
+  const factor = randRange(1 - pct, 1 + pct);
+  return Math.max(900, Math.round(base * factor));
+}
+
+function jitterTransformAt(base: number): number {
+  return Math.min(0.78, Math.max(0.42, base + randRange(-0.08, 0.08)));
 }
 
 export function formatFloorDisplay(floor: number): string {
@@ -83,8 +137,8 @@ function makeHumanActor(
     humanLook: look,
     monsterType: null,
     spawnMode,
-    spawnDelayMs,
-    durationMs,
+    spawnDelayMs: Math.max(0, Math.round(spawnDelayMs)),
+    durationMs: Math.max(1800, Math.round(durationMs)),
     laneX,
     startProgress: 0,
     teleportJumpOnSecondBlackout: 0,
@@ -113,7 +167,7 @@ function makeMonsterActor(
   actorCounter += 1;
   const rawDur = opts.overrideDurationMs ?? def.baseDurationMs;
   const durationMs = opts.fixedDuration
-    ? rawDur
+    ? Math.max(1150, Math.round(rawDur))
     : Math.max(1150, Math.round(rawDur * cfg.monsterDurationMul));
   return {
     id: `m_${actorCounter}`,
@@ -121,12 +175,12 @@ function makeMonsterActor(
     humanLook: look,
     monsterType,
     spawnMode: opts.spawnMode ?? def.defaultSpawn,
-    spawnDelayMs,
+    spawnDelayMs: Math.max(0, Math.round(spawnDelayMs)),
     durationMs,
     laneX: opts.laneX ?? 0,
     startProgress: opts.startProgress ?? 0,
     teleportJumpOnSecondBlackout: opts.teleportJump ?? 0,
-    transformAt: def.isMimic ? (opts.overrideTransformAt ?? cfg.mimicTransformAt) : 0,
+    transformAt: def.isMimic ? (opts.overrideTransformAt ?? jitterTransformAt(cfg.mimicTransformAt)) : 0,
     doorBreachThreshold: def.doorBreachThreshold,
     silentSteps: def.silentSteps
   };
@@ -135,293 +189,453 @@ function makeMonsterActor(
 function chooseTheme(
   scenario: ScenarioKind,
   floor: number,
-  lastTheme: HallwayTheme | null
+  lastTheme: HallwayTheme | null,
+  hasSideDoor: boolean
 ): HallwayTheme {
-  if (scenario === 'hidden_left_door' || scenario === 'door_ambush') {
+  if (scenario === 'hidden_left_door' || scenario === 'door_ambush' || hasSideDoor) {
     return 'apartment';
   }
   const pool: HallwayTheme[] =
-    floor <= 18
+    floor <= 20
       ? ['concrete', 'apartment', 'red_carpet']
       : ['concrete', 'apartment'];
   const filtered = pool.filter((t) => t !== lastTheme);
   return pick(filtered.length > 0 ? filtered : pool);
 }
 
+function buildHumanScenarioBag(difficulty: Difficulty): ScenarioKind[] {
+  const bag: ScenarioKind[] = [];
+  let remaining = 15;
+
+  const trioCount = Math.min(
+    Math.floor(remaining / 3),
+    difficulty === 'hard' ? randInt(0, 1) : randInt(0, 2)
+  );
+  for (let i = 0; i < trioCount; i++) {
+    bag.push('trio_humans');
+    remaining -= 3;
+  }
+
+  const pairCount = Math.min(Math.floor(remaining / 2), randInt(1, 2));
+  for (let i = 0; i < pairCount; i++) {
+    bag.push('pair_humans');
+    remaining -= 2;
+  }
+
+  const groupChaseTarget = difficulty === 'easy' ? randInt(0, 1) : randInt(1, 2);
+  const groupChaseCount = Math.min(Math.floor(remaining / 2), groupChaseTarget);
+  for (let i = 0; i < groupChaseCount; i++) {
+    bag.push('group_chase');
+    remaining -= 2;
+  }
+
+  const hiddenDoorCount = Math.min(remaining, randInt(1, 2));
+  for (let i = 0; i < hiddenDoorCount; i++) {
+    bag.push('hidden_left_door');
+    remaining -= 1;
+  }
+
+  const mimicFollowTarget =
+    difficulty === 'easy'
+      ? randInt(1, 2)
+      : difficulty === 'medium'
+        ? randInt(1, 3)
+        : randInt(2, 3);
+  const mimicFollowCount = Math.min(remaining, mimicFollowTarget);
+  for (let i = 0; i < mimicFollowCount; i++) {
+    bag.push('human_then_mimic');
+    remaining -= 1;
+  }
+
+  const chaseCount = Math.min(remaining, randInt(2, 4));
+  for (let i = 0; i < chaseCount; i++) {
+    bag.push('chase');
+    remaining -= 1;
+  }
+
+  const fillerWeights: ReadonlyArray<readonly [ScenarioKind, number]> =
+    difficulty === 'easy'
+      ? [
+          ['solo_human', 55],
+          ['chase', 18],
+          ['human_then_mimic', 15],
+          ['hidden_left_door', 12]
+        ]
+      : difficulty === 'medium'
+        ? [
+            ['solo_human', 36],
+            ['chase', 26],
+            ['human_then_mimic', 24],
+            ['hidden_left_door', 14]
+          ]
+        : [
+            ['solo_human', 26],
+            ['chase', 30],
+            ['human_then_mimic', 28],
+            ['hidden_left_door', 16]
+          ];
+
+  while (remaining > 0) {
+    bag.push(pickWeighted(fillerWeights));
+    remaining -= 1;
+  }
+
+  return bag;
+}
+
+function buildMonsterScenarioBag(difficulty: Difficulty): ScenarioKind[] {
+  const count =
+    difficulty === 'easy'
+      ? randInt(6, 8)
+      : difficulty === 'medium'
+        ? randInt(8, 10)
+        : randInt(10, 13);
+
+  const weights: ReadonlyArray<readonly [ScenarioKind, number]> = [
+    ['mimic', 20],
+    ['fake_chase_decoy', 12],
+    ['ceiling_ambush', 16],
+    ['door_ambush', 16],
+    ['blackout_ambush', 14],
+    ['shadow_ambush', 10],
+    ['monster', 12]
+  ];
+
+  const bag: ScenarioKind[] = [];
+  for (let i = 0; i < count; i++) {
+    bag.push(pickWeighted(weights));
+  }
+  return bag;
+}
+
+function isPureMonsterScenario(scenario: ScenarioKind): boolean {
+  return PURE_MONSTER_SCENARIOS.has(scenario);
+}
+
+function isAcceptableOrder(order: ScenarioKind[]): boolean {
+  if (order.length <= 2) return true;
+  let maxMonsterRun = 0;
+  let currentMonsterRun = 0;
+  let alternations = 0;
+
+  for (let i = 0; i < order.length; i++) {
+    const isM = isPureMonsterScenario(order[i]);
+    if (isM) {
+      currentMonsterRun += 1;
+      if (currentMonsterRun > maxMonsterRun) maxMonsterRun = currentMonsterRun;
+    } else {
+      currentMonsterRun = 0;
+    }
+    if (i > 0 && isM !== isPureMonsterScenario(order[i - 1])) {
+      alternations += 1;
+    }
+  }
+
+  if (maxMonsterRun > 4) return false;
+  if (alternations / (order.length - 1) > 0.78) return false;
+  return true;
+}
+
+function orderScenarios(
+  humanBag: ScenarioKind[],
+  monsterBag: ScenarioKind[],
+  difficulty: Difficulty
+): ScenarioKind[] {
+  const combined = [...humanBag, ...monsterBag];
+
+  if (difficulty === 'easy') {
+    const safeIdx = combined.findIndex(
+      (s) => s === 'solo_human' || s === 'pair_humans'
+    );
+    const first = safeIdx >= 0 ? combined.splice(safeIdx, 1)[0] : null;
+    let best = shuffle(combined);
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const candidate = shuffle(combined);
+      const full = first ? [first, ...candidate] : candidate;
+      if (isAcceptableOrder(full)) {
+        return full;
+      }
+      best = full;
+    }
+    return best;
+  }
+
+  let best = shuffle(combined);
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const candidate = shuffle(combined);
+    if (isAcceptableOrder(candidate)) {
+      return candidate;
+    }
+    best = candidate;
+  }
+  return best;
+}
+
+function pickUniqueLooks(count: number): HumanLookId[] {
+  return shuffle([...HUMAN_LOOK_IDS]).slice(0, count);
+}
+
 /**
- * Generates a 21-stop run from 48F down to 2F (starting at 50F, ending at 1F lobby).
- * Every run contains EXACTLY 15 real human survivors across all 7 encounter patterns:
- * - Fixed 48F: solo human (1)
- * - Fixed 45F: disguised mimic (0)
- * - 1 trio_humans (3)
- * - 1 pair_humans (2)
- * - 1 group_chase (2 humans + trailing monster)
- * - 2 human_then_mimic (2 humans, each followed by disguised infiltrator)
- * - 3 chase (3 humans pursued by overt monsters)
- * - 1 hidden_left_door (1 human exiting 2nd left apartment door)
- * - 1 solo_human (1 human with tense harmless lamp flicker)
- * Total = 1 + 3 + 2 + 2 + 2 + 3 + 1 + 1 = 15 exact humans!
+ * Generates a truly randomized run from 49F down to 2F (starting at 50F, ending at 1F lobby).
+ * - NO hardcoded Stop 1 or Stop 2 pattern: medium/hard shuffle all human & monster encounters.
+ * - Rejects overly rhythmic alternation so runs feel unpredictable while capping monster streaks at 4.
+ * - Removes fastDoorOpen spoiler correlation.
+ * - Guarantees EXACTLY 15 rescuable human survivors on every single run.
  */
 export function generateRunStops(difficulty: Difficulty): FloorStop[] {
   const cfg = DIFFICULTY_CONFIG[difficulty];
   actorCounter = 0;
 
-  const hiddenFloor = pick(HIDDEN_FLOOR_CANDIDATES);
-  const poolFloors: number[] = [];
-  for (let f = 43; f >= 2; f--) {
-    if (f !== hiddenFloor) poolFloors.push(f);
-  }
-  const dynamicFloors = [...shuffle(poolFloors).slice(0, 18), hiddenFloor].sort((a, b) => b - a);
+  const humanBag = buildHumanScenarioBag(difficulty);
+  const monsterBag = buildMonsterScenarioBag(difficulty);
+  const orderedScenarios = orderScenarios(humanBag, monsterBag, difficulty);
 
-  const dynamicScenarios: ScenarioKind[] = shuffle<ScenarioKind>([
-    'trio_humans',
-    'pair_humans',
-    'group_chase',
-    'human_then_mimic',
-    'human_then_mimic',
-    'chase',
-    'chase',
-    'chase',
-    'solo_human',
-    'fake_chase_decoy',
-    'ceiling_ambush',
-    'ceiling_ambush',
-    'door_ambush',
-    'door_ambush',
-    'blackout_ambush',
-    'blackout_ambush',
-    'shadow_ambush',
-    'mimic'
-  ]);
+  const floorPool: number[] = [];
+  for (let f = 49; f >= 2; f--) floorPool.push(f);
+  const selectedFloors = shuffle(floorPool)
+    .slice(0, orderedScenarios.length)
+    .sort((a, b) => b - a);
 
-  const mimicPool = shuffle(MIMIC_TYPES);
-  const blackoutPool = shuffle(BLACKOUT_MONSTER_TYPES);
-  let mimicCursor = 0;
-  let blackoutCursor = 0;
-  let chaseVariant = 0;
-  let ceilingVariant = 0;
-  let doorVariant = 0;
-  let lastTheme: HallwayTheme | null = 'concrete';
+  let lastTheme: HallwayTheme | null = null;
+  const stops: FloorStop[] = [];
 
-  const stops: FloorStop[] = [
-    // Fixed Stop 1 (48F): ordinary office man in concrete corridor
-    {
-      floor: 48,
-      theme: 'concrete',
-      fastDoorOpen: false,
-      blackouts: [],
-      scenario: 'solo_human',
-      actors: [makeHumanActor('suit_man', 0, 3900, 0, 'walk')]
-    },
-    // Fixed Stop 2 (45F): disguised SILENT mimic in beige business suit / suit
-    {
-      floor: 45,
-      theme: 'concrete',
-      fastDoorOpen: true,
-      blackouts: [],
-      scenario: 'mimic',
-      actors: [
-        makeMonsterActor(
-          Math.random() < 0.55 ? 'veil_mimic' : 'spiral_mimic',
-          Math.random() < 0.55 ? 'beige_suit_woman' : 'suit_man',
-          0,
-          cfg
-        )
-      ]
-    }
-  ];
+  for (let i = 0; i < orderedScenarios.length; i++) {
+    const floor = selectedFloors[i];
+    const scenario = orderedScenarios[i];
+    const isPureMonster = isPureMonsterScenario(scenario);
 
-  let scenarioCursor = 0;
-  for (const floor of dynamicFloors) {
-    const scenario: ScenarioKind =
-      floor === hiddenFloor ? 'hidden_left_door' : dynamicScenarios[scenarioCursor++];
-    const theme = chooseTheme(scenario, floor, lastTheme);
-    lastTheme = theme;
-
-    let fastDoorOpen = false;
+    // Unpredictable door speed: NEVER gives away whether the stop is safe or lethal!
+    let fastDoorOpen = isPureMonster ? randFloat() < 0.46 : randFloat() < 0.28;
     let blackouts: BlackoutPulse[] = [];
+    let hasSideDoor = false;
     const actors: CorridorActor[] = [];
 
     if (scenario === 'hidden_left_door') {
+      hasSideDoor = true;
+      const side: SpawnMode = randFloat() < 0.5 ? 'left_door' : 'right_door';
       const look = pick(HUMAN_LOOK_IDS);
-      actors.push(makeHumanActor(look, 1850, 2950, -0.32, 'left_door'));
+      const delay = randInt(950, 2050);
+      const dur = jitterMs(HUMAN_LOOKS[look].baseWalkMs * 0.78, 0.14);
+      const laneX = side === 'left_door' ? randRange(-0.36, -0.22) : randRange(0.22, 0.36);
+      actors.push(makeHumanActor(look, delay, dur, laneX, side));
     } else if (scenario === 'trio_humans') {
-      const l1 = pick(HUMAN_LOOK_IDS.filter((l) => l !== 'elder_grandma'));
-      const l2 = pick(HUMAN_LOOK_IDS.filter((l) => l !== 'elder_grandma' && l !== l1));
-      actors.push(makeHumanActor(l1, 0, 3000, -0.32, 'walk'));
-      actors.push(makeHumanActor(l2, 820, 3300, 0.32, 'walk'));
-      actors.push(makeHumanActor('elder_grandma', 1600, 4200, 0.0, 'walk'));
+      const looks = shuffle(pickUniqueLooks(3));
+      const lanes = shuffle([-0.34, 0.0, 0.34]);
+      const d0 = 0;
+      const d1 = randInt(520, 920);
+      const d2 = d1 + randInt(560, 980);
+      const delays = [d0, d1, d2];
+      for (let k = 0; k < 3; k++) {
+        const lk = looks[k];
+        const base = HUMAN_LOOKS[lk].baseWalkMs * randRange(0.76, 0.88);
+        actors.push(makeHumanActor(lk, delays[k], jitterMs(base, 0.1), lanes[k], 'walk'));
+      }
     } else if (scenario === 'pair_humans') {
-      const l1 = pick(HUMAN_LOOK_IDS);
-      const l2 = pick(HUMAN_LOOK_IDS.filter((l) => l !== l1));
-      actors.push(makeHumanActor(l1, 0, 3300, -0.26, 'walk'));
-      actors.push(makeHumanActor(l2, 900, 3800, 0.28, 'walk'));
-    } else if (scenario === 'group_chase') {
-      const l1 = pick(HUMAN_LOOK_IDS);
-      const l2 = pick(HUMAN_LOOK_IDS.filter((l) => l !== l1));
-      const chaser = pick(CHASE_MONSTER_TYPES);
-      const h2Delay = 700;
-      const h2Dur = 2700;
-      const mDelay = 1420;
-      const mDur = Math.max(1750, h2Delay + h2Dur + cfg.chaseGapMs - mDelay);
-      actors.push(makeHumanActor(l1, 0, 2500, -0.28, 'walk'));
-      actors.push(makeHumanActor(l2, h2Delay, h2Dur, 0.26, 'walk'));
+      const looks = pickUniqueLooks(2);
+      const lanes = shuffle([-0.28, 0.28]);
+      const d0 = 0;
+      const d1 = randInt(550, 1080);
       actors.push(
-        makeMonsterActor(chaser, 'suit_man', mDelay, cfg, {
+        makeHumanActor(looks[0], d0, jitterMs(HUMAN_LOOKS[looks[0]].baseWalkMs * 0.84, 0.12), lanes[0], 'walk')
+      );
+      actors.push(
+        makeHumanActor(looks[1], d1, jitterMs(HUMAN_LOOKS[looks[1]].baseWalkMs * 0.90, 0.12), lanes[1], 'walk')
+      );
+    } else if (scenario === 'group_chase') {
+      const looks = pickUniqueLooks(2);
+      const lanes = shuffle([-0.30, 0.26]);
+      const h1Dur = jitterMs(2550, 0.1);
+      const h2Delay = randInt(520, 840);
+      const h2Dur = jitterMs(2650, 0.1);
+      const lastHumanArrival = Math.max(h1Dur, h2Delay + h2Dur);
+      const mDelay = h2Delay + randInt(580, 900);
+      const chaser = pick(CHASE_MONSTER_TYPES);
+      const mDur = Math.max(1750, lastHumanArrival + cfg.chaseGapMs - mDelay);
+      actors.push(makeHumanActor(looks[0], 0, h1Dur, lanes[0], 'walk'));
+      actors.push(makeHumanActor(looks[1], h2Delay, h2Dur, lanes[1], 'walk'));
+      actors.push(
+        makeMonsterActor(chaser, pick(HUMAN_LOOK_IDS), mDelay, cfg, {
           spawnMode: 'walk',
-          laneX: 0.0,
+          laneX: randRange(-0.14, 0.14),
           overrideDurationMs: mDur,
           fixedDuration: true
         })
       );
     } else if (scenario === 'human_then_mimic') {
       const hLook = pick(HUMAN_LOOK_IDS);
-      const mType = mimicPool[mimicCursor++ % mimicPool.length];
-      const mLook = mType === 'veil_mimic' ? 'beige_suit_woman' : pick(HUMAN_LOOK_IDS);
-      actors.push(makeHumanActor(hLook, 0, 2800, -0.18, 'walk'));
-      // Silent infiltrator walks behind in normal clothes, morphs near doorway with ZERO audio cue!
+      const mType = pick(MIMIC_TYPES);
+      const mLook = mType === 'veil_mimic' && randFloat() < 0.65 ? 'beige_suit_woman' : pick(HUMAN_LOOK_IDS);
+      const hDur = jitterMs(2750, 0.1);
+      const mDelay = randInt(900, 1280);
+      const minMonsterArrival = hDur + Math.max(760, cfg.chaseGapMs);
+      const rawMonsterDur = Math.round(3900 * cfg.monsterDurationMul);
+      const mDur = Math.max(rawMonsterDur, minMonsterArrival - mDelay);
+      const lanes = shuffle([-0.22, 0.24]);
+      actors.push(makeHumanActor(hLook, 0, hDur, lanes[0], 'walk'));
       actors.push(
-        makeMonsterActor(mType, mLook, 1080, cfg, {
+        makeMonsterActor(mType, mLook, mDelay, cfg, {
           spawnMode: 'walk',
-          laneX: 0.24,
-          overrideDurationMs: 3900,
-          overrideTransformAt: Math.min(0.8, cfg.mimicTransformAt)
+          laneX: lanes[1],
+          overrideDurationMs: mDur,
+          fixedDuration: true,
+          overrideTransformAt: jitterTransformAt(cfg.mimicTransformAt)
         })
       );
     } else if (scenario === 'chase') {
       const runnerLook = pick(HUMAN_LOOK_IDS);
-      const variant = chaseVariant++;
-      const runnerMs = 2700;
-      const chaseDelay = 720;
-      const monsterDuration = Math.max(1650, runnerMs + cfg.chaseGapMs - chaseDelay);
-      actors.push(makeHumanActor(runnerLook, 0, runnerMs, -0.14, 'walk'));
+      const runnerDur = jitterMs(2700, 0.1);
+      const chaseDelay = randInt(620, 960);
+      const monsterMode = pickWeighted<SpawnMode>([
+        ['walk', 40],
+        ['ceiling_drop', 24],
+        ['left_door', 18],
+        ['right_door', 18]
+      ]);
+      const runnerLane = randRange(-0.22, -0.04);
+      actors.push(makeHumanActor(runnerLook, 0, runnerDur, runnerLane, 'walk'));
 
-      if (variant === 0) {
-        // #1: classic corridor sprint chase
+      if (monsterMode === 'ceiling_drop') {
+        const mDelay = chaseDelay + randInt(60, 180);
+        const mDur = Math.max(1500, runnerDur + cfg.chaseGapMs - mDelay);
+        const mType = pick<MonsterType>(['boilerman', 'back_bent', 'crawler']);
         actors.push(
-          makeMonsterActor(pick(CHASE_MONSTER_TYPES), 'suit_man', chaseDelay, cfg, {
-            spawnMode: 'walk',
-            laneX: 0.16,
-            overrideDurationMs: monsterDuration,
+          makeMonsterActor(mType, pick(HUMAN_LOOK_IDS), mDelay, cfg, {
+            spawnMode: 'ceiling_drop',
+            laneX: randRange(-0.18, 0.24),
+            overrideDurationMs: mDur,
             fixedDuration: true
           })
         );
-      } else if (variant === 1) {
-        // #2: chaser suddenly crashes straight from foreground ceiling behind the human!
+      } else if (monsterMode === 'left_door' || monsterMode === 'right_door') {
+        hasSideDoor = true;
+        const mDelay = chaseDelay + randInt(100, 240);
+        const mDur = Math.max(1500, runnerDur + cfg.chaseGapMs - mDelay);
+        const mType = pick<MonsterType>(
+          monsterMode === 'right_door' ? ['three_faces', 'runner', 'zombie'] : ['runner', 'zombie', 'long_arms']
+        );
         actors.push(
-          makeMonsterActor('boilerman', 'worker_jacket', chaseDelay + 120, cfg, {
-            spawnMode: 'ceiling_drop',
-            laneX: 0.12,
-            overrideDurationMs: Math.max(1500, runnerMs + cfg.chaseGapMs - (chaseDelay + 120)),
+          makeMonsterActor(mType, pick(HUMAN_LOOK_IDS), mDelay, cfg, {
+            spawnMode: monsterMode,
+            laneX: monsterMode === 'right_door' ? randRange(0.18, 0.34) : randRange(-0.34, -0.18),
+            overrideDurationMs: mDur,
             fixedDuration: true
           })
         );
       } else {
-        // #3: chaser smashes out of left or right side apartment door right behind the runner!
-        const side: SpawnMode = Math.random() < 0.5 ? 'right_door' : 'left_door';
-        const mType: MonsterType = side === 'right_door' ? 'three_faces' : 'runner';
+        const mDur = Math.max(1650, runnerDur + cfg.chaseGapMs - chaseDelay);
         actors.push(
-          makeMonsterActor(mType, 'suit_man', chaseDelay + 180, cfg, {
-            spawnMode: side,
-            laneX: side === 'right_door' ? 0.26 : -0.26,
-            overrideDurationMs: Math.max(1500, runnerMs + cfg.chaseGapMs - (chaseDelay + 180)),
+          makeMonsterActor(pick(CHASE_MONSTER_TYPES), pick(HUMAN_LOOK_IDS), chaseDelay, cfg, {
+            spawnMode: 'walk',
+            laneX: randRange(0.12, 0.26),
+            overrideDurationMs: mDur,
             fixedDuration: true
           })
         );
       }
     } else if (scenario === 'solo_human') {
       const look = pick(HUMAN_LOOK_IDS);
-      // Harmless nervous lamp flicker keeps player guessing!
-      blackouts = [{ triggerMs: 1100, durationMs: 240 }];
-      actors.push(makeHumanActor(look, 0, HUMAN_LOOKS[look].baseWalkMs, 0, 'walk'));
+      actors.push(makeHumanActor(look, 0, jitterMs(HUMAN_LOOKS[look].baseWalkMs, 0.12), randRange(-0.14, 0.14), 'walk'));
     } else if (scenario === 'fake_chase_decoy') {
-      fastDoorOpen = true;
-      const decoyType: MonsterType = Math.random() < 0.5 ? 'broken_neck' : 'veil_mimic';
-      const decoyLook: HumanLookId = decoyType === 'veil_mimic' ? 'beige_suit_woman' : 'suit_man';
+      const decoyType = pick(MIMIC_TYPES);
+      const decoyLook = decoyType === 'veil_mimic' && randFloat() < 0.65 ? 'beige_suit_woman' : pick(HUMAN_LOOK_IDS);
       const chaser = pick(CHASE_MONSTER_TYPES);
+      const lanes = shuffle([-0.14, 0.22]);
       actors.push(
         makeMonsterActor(decoyType, decoyLook, 0, cfg, {
           spawnMode: 'walk',
-          laneX: -0.1,
-          overrideDurationMs: 3400,
-          overrideTransformAt: 0.62
+          laneX: lanes[0],
+          overrideDurationMs: jitterMs(3400, 0.12),
+          overrideTransformAt: jitterTransformAt(cfg.mimicTransformAt * 0.92)
         })
       );
       actors.push(
-        makeMonsterActor(chaser, 'suit_man', 620, cfg, {
+        makeMonsterActor(chaser, pick(HUMAN_LOOK_IDS), randInt(480, 780), cfg, {
           spawnMode: 'walk',
-          laneX: 0.22,
-          overrideDurationMs: 3650
+          laneX: lanes[1],
+          overrideDurationMs: jitterMs(3650, 0.12)
         })
       );
     } else if (scenario === 'ceiling_ambush') {
-      // Corridor looks ominously empty for 1.15–1.85s, then monster crashes down directly under spotlight!
-      fastDoorOpen = true;
-      const variant = ceilingVariant++;
-      const delay = 1150 + Math.floor(Math.random() * 700);
-      const mType: MonsterType = variant === 0 ? 'boilerman' : (Math.random() < 0.5 ? 'back_bent' : 'crawler');
+      const delay = randInt(900, 1950);
+      const mType = pick<MonsterType>(['boilerman', 'back_bent', 'crawler']);
       actors.push(
         makeMonsterActor(mType, 'worker_jacket', delay, cfg, {
           spawnMode: 'ceiling_drop',
-          laneX: (Math.random() - 0.5) * 0.22,
-          overrideDurationMs: variant === 0 ? 1850 : 1950
+          laneX: randRange(-0.22, 0.22),
+          overrideDurationMs: jitterMs(1900, 0.14)
         })
       );
     } else if (scenario === 'door_ambush') {
-      // Corridor looks empty for 1.1–1.9s, then monster bursts out of RIGHT or LEFT side apartment door!
-      fastDoorOpen = true;
-      const variant = doorVariant++;
-      const delay = 1100 + Math.floor(Math.random() * 800);
-      if (variant === 0) {
-        actors.push(
-          makeMonsterActor('three_faces', 'suit_man', delay, cfg, {
-            spawnMode: 'right_door',
-            laneX: 0.3,
-            overrideDurationMs: 1700
-          })
-        );
-      } else {
-        // Forces intense focus when the LEFT door opens (could be hidden human survivor OR monster!)
-        actors.push(
-          makeMonsterActor(Math.random() < 0.55 ? 'runner' : 'zombie', 'suit_man', delay, cfg, {
-            spawnMode: 'left_door',
-            laneX: -0.3,
-            overrideDurationMs: 1750
-          })
-        );
-      }
+      hasSideDoor = true;
+      const side: SpawnMode = randFloat() < 0.5 ? 'right_door' : 'left_door';
+      const delay = randInt(920, 1950);
+      const mType = pick<MonsterType>(
+        side === 'right_door' ? ['three_faces', 'runner', 'zombie'] : ['runner', 'zombie', 'long_arms']
+      );
+      actors.push(
+        makeMonsterActor(mType, pick(HUMAN_LOOK_IDS), delay, cfg, {
+          spawnMode: side,
+          laneX: side === 'right_door' ? randRange(0.22, 0.36) : randRange(-0.36, -0.22),
+          overrideDurationMs: jitterMs(1750, 0.14)
+        })
+      );
     } else if (scenario === 'blackout_ambush') {
-      fastDoorOpen = true;
-      const mType = blackoutPool[blackoutCursor++ % blackoutPool.length];
+      const mType = pick(BLACKOUT_MONSTER_TYPES);
+      const t1 = randInt(500, 900);
+      const t2 = randInt(Math.max(t1 + 650, 1450), 2050);
       blackouts = [
-        { triggerMs: 700, durationMs: 310 },
-        { triggerMs: 1750, durationMs: 280 }
+        { triggerMs: t1, durationMs: randInt(260, 360) },
+        { triggerMs: t2, durationMs: randInt(240, 340) }
       ];
       actors.push(
-        makeMonsterActor(mType, 'trench_woman', 710, cfg, {
+        makeMonsterActor(mType, pick(HUMAN_LOOK_IDS), t1 + randInt(10, 45), cfg, {
           spawnMode: 'blackout_spawn',
-          laneX: 0,
-          startProgress: 0.38,
-          teleportJump: 0.28,
-          overrideDurationMs: 4200,
-          overrideTransformAt: 0.24
+          laneX: randRange(-0.14, 0.14),
+          startProgress: randRange(0.32, 0.44),
+          teleportJump: randRange(0.22, 0.32),
+          overrideDurationMs: jitterMs(4200, 0.12),
+          overrideTransformAt: randRange(0.2, 0.32)
         })
       );
     } else if (scenario === 'shadow_ambush') {
-      fastDoorOpen = true;
-      const mType: MonsterType = Math.random() < 0.5 ? 'back_bent' : 'crawler';
+      const delay = randInt(580, 1150);
+      const mType = pick<MonsterType>(['back_bent', 'crawler']);
       actors.push(
-        makeMonsterActor(mType, 'suit_man', 750, cfg, {
+        makeMonsterActor(mType, pick(HUMAN_LOOK_IDS), delay, cfg, {
           spawnMode: 'floor_uncurl',
-          laneX: 0
+          laneX: randRange(-0.12, 0.12)
         })
       );
     } else if (scenario === 'mimic') {
-      fastDoorOpen = true;
-      const mType = mimicPool[mimicCursor++ % mimicPool.length];
-      const look = mType === 'veil_mimic' ? 'beige_suit_woman' : pick(HUMAN_LOOK_IDS);
-      actors.push(makeMonsterActor(mType, look, 0, cfg));
+      const mType = pick(MIMIC_TYPES);
+      const look = mType === 'veil_mimic' && randFloat() < 0.65 ? 'beige_suit_woman' : pick(HUMAN_LOOK_IDS);
+      actors.push(
+        makeMonsterActor(mType, look, 0, cfg, {
+          overrideTransformAt: jitterTransformAt(cfg.mimicTransformAt)
+        })
+      );
+    } else if (scenario === 'monster') {
+      const mType = pick(CORRIDOR_MONSTER_POOL);
+      const spawnMode: SpawnMode =
+        mType === 'back_bent' || mType === 'crawler'
+          ? 'floor_uncurl'
+          : 'walk';
+      actors.push(
+        makeMonsterActor(mType, pick(HUMAN_LOOK_IDS), randInt(0, 420), cfg, {
+          spawnMode,
+          laneX: randRange(-0.22, 0.22),
+          overrideDurationMs: jitterMs(MONSTERS[mType].baseDurationMs, 0.14)
+        })
+      );
     }
+
+    // Add occasional harmless lamp flicker on ~25% of non-blackout human stops so flickers stay tense & unpredictable
+    if (scenario !== 'blackout_ambush' && !isPureMonster && randFloat() < 0.25) {
+      blackouts = [{ triggerMs: randInt(550, 1550), durationMs: randInt(180, 320) }];
+    }
+
+    const theme = chooseTheme(scenario, floor, lastTheme, hasSideDoor);
+    lastTheme = theme;
 
     stops.push({
       floor,
@@ -431,6 +645,15 @@ export function generateRunStops(difficulty: Difficulty): FloorStop[] {
       scenario,
       actors
     });
+  }
+
+  // Defensive invariant check: every run must contain exactly 15 real humans
+  const humanTotal = stops.reduce(
+    (sum, stop) => sum + stop.actors.filter((a) => a.role === 'human').length,
+    0
+  );
+  if (humanTotal !== 15) {
+    throw new Error(`FloorGenerator invariant violated: expected 15 humans, got ${humanTotal}`);
   }
 
   return stops;
